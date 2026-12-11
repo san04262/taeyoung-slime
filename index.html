@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>태영이의 무지개 슬라임 계단 쌓기!</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 태영이 전용 타이틀 배너 -->
+    <div class="title-banner">🌈 태영이의 무지개 슬라임 계단 쌓기! ✨</div>
+
+    <!-- 상단 바: 스테이지 선택, 현재 층수, 캐릭터 고르기, 도구 -->
+    <header class="top-bar">
+      <div class="stage-tabs" id="stageTabs">
+        <button class="stage-btn active" data-stage="1" title="5칸 쌓기">
+          <span class="star">⭐</span>
+          <span class="label">5칸</span>
+        </button>
+        <button class="stage-btn" data-stage="2" title="10칸 쌓기">
+          <span class="star">⭐⭐</span>
+          <span class="label">10칸</span>
+        </button>
+        <button class="stage-btn" data-stage="3" title="15칸 쌓기">
+          <span class="star">⭐⭐⭐</span>
+          <span class="label">15칸</span>
+        </button>
+        <button class="stage-btn" data-stage="0" title="자유 놀이">
+          <span class="star">🌈</span>
+          <span class="label">자유</span>
+        </button>
+      </div>
+
+      <div class="counter-badge" id="counterBadge">
+        <span id="currentCount">0</span>
+        <span class="slash">/</span>
+        <span id="targetCount">5</span>
+        <span class="unit">칸</span>
+      </div>
+
+      <div class="top-actions">
+        <button class="icon-btn char-picker-btn" id="openCharModalBtn" title="캐릭터 바꾸기">
+          <span id="selectedCharEmoji">🐶</span>
+          <span class="mini-label">친구들</span>
+        </button>
+        <button class="icon-btn" id="undoBtn" title="한 칸 되돌리기">↩️</button>
+        <button class="icon-btn" id="resetBtn" title="처음부터">🔄</button>
+        <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">🔊</button>
+      </div>
+    </header>
+
+    <!-- 중앙 게임 화면 -->
+    <main class="canvas-wrap" id="canvasWrap">
+      <canvas id="gameCanvas"></canvas>
+
+      <!-- 상단 안내 배너 (짧고 직관적인 그림+큰 글씨) -->
+      <div class="hint-pill" id="hintPill">
+        🎨 색을 고르고 ◀ ▶ 손잡이로 슬라임을 늘려보세요!
+      </div>
+
+      <!-- 균형 경고 표시 -->
+      <div class="tilt-warning hidden" id="tiltWarning">
+        💦 어어~ 기울어지고 있어요! 균형을 맞춰주세요!
+      </div>
+    </main>
+
+    <!-- 하단 조작 패널 -->
+    <footer class="bottom-panel" id="bottomPanel">
+      <!-- 무지개 7색 팔레트 -->
+      <div class="rainbow-palette" id="rainbowPalette"></div>
+
+      <!-- 크기 조절 보조 버튼 + 확인 버튼 -->
+      <div class="action-row">
+        <div class="size-controls">
+          <button class="ctrl-btn shrink-btn" id="shrinkBtn" title="슬라임 줄이기">
+            <span class="ctrl-icon">▶◀</span>
+            <span class="ctrl-text">줄이기</span>
+          </button>
+          <button class="ctrl-btn stretch-btn" id="stretchBtn" title="슬라임 늘리기">
+            <span class="ctrl-icon">◀▶</span>
+            <span class="ctrl-text">늘리기</span>
+          </button>
+        </div>
+
+        <div class="confirm-controls">
+          <button class="confirm-btn" id="confirmBtn">
+            <span class="confirm-icon">✔</span>
+            <span class="confirm-text">확인!</span>
+          </button>
+          <button class="go-btn hidden" id="freeClimbBtn">
+            <span class="confirm-icon">🚀</span>
+            <span class="confirm-text">출발!</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- 캐릭터 선택 모달 (동물들 & 로봇들) -->
+    <div class="modal-backdrop hidden" id="charModal">
+      <div class="modal-card">
+        <h2 class="modal-title">🐾 올라갈 친구를 골라요! 🤖</h2>
+        <div class="char-grid" id="charGrid"></div>
+        <button class="modal-primary-btn" id="closeCharModalBtn">고르기 완료!</button>
+      </div>
+    </div>
+
+    <!-- 클리어 / 실패 결과 모달 -->
+    <div class="modal-backdrop hidden" id="resultModal">
+      <div class="modal-card result-card">
+        <div class="result-emoji" id="resultEmoji">🎉</div>
+        <h2 class="modal-title" id="resultTitle">우와! 성공했어요!</h2>
+        <p class="result-desc" id="resultDesc">5칸 계단을 모두 올라갔어요!</p>
+        <div class="unlock-box hidden" id="unlockBox">
+          <span class="unlock-badge">🎁 새 친구 등장!</span>
+          <div class="unlock-char" id="unlockCharInfo">🦖 아기 공룡</div>
+        </div>
+        <div class="result-buttons">
+          <button class="modal-secondary-btn hidden" id="fixRetryBtn">🔧 고쳐서 다시 하기</button>
+          <button class="modal-secondary-btn" id="restartStageBtn">🔄 다시 쌓기</button>
+          <button class="modal-primary-btn hidden" id="nextStageBtn">⭐ 다음 단계로!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="audio.js"></script>
+  <script defer src="characters.js"></script>
+  <script defer src="game.js"></script>
+</body>
+</html>
