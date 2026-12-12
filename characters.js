@@ -402,18 +402,18 @@ const CharacterSystem = (() => {
     ctx.translate(x, y);
 
     ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = text === '!' ? '#ff9f1c' : '#ef476f';
+    ctx.strokeStyle = text === '!' ? '#ff9f1c' : (text === '👀' ? '#3a86ff' : '#ef476f');
     ctx.lineWidth = 3;
 
-    drawRoundRect(ctx, -16, -24, 32, 24, 10);
+    drawRoundRect(ctx, -17, -25, 34, 25, 10);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = text === '!' ? '#ff6b00' : '#d90429';
-    ctx.font = '900 17px sans-serif';
+    ctx.fillStyle = text === '!' ? '#ff6b00' : (text === '👀' ? '#1d53b8' : '#d90429');
+    ctx.font = '900 16px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, -11);
+    ctx.fillText(text, 0, -12);
 
     ctx.restore();
   }

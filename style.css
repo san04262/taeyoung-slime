@@ -273,48 +273,14 @@ html, body {
 .action-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.size-controls {
-  display: flex;
-  gap: 8px;
-  flex: 1;
-}
-
-.ctrl-btn {
-  flex: 1;
-  height: 58px;
-  border-radius: 18px;
-  border: 3px solid #b9d3f8;
-  background: linear-gradient(180deg, #ffffff 0%, #e4f0ff 100%);
-  color: #274573;
-  display: flex;
-  align-items: center;
   justify-content: center;
-  gap: 6px;
-  font-size: 17px;
-  font-weight: 900;
-  cursor: pointer;
-  box-shadow: 0 5px 0 #a3c2ee;
-  transition: transform 0.08s ease;
-}
-
-.ctrl-btn:active {
-  transform: translateY(3px);
-  box-shadow: 0 2px 0 #a3c2ee;
-}
-
-.ctrl-icon {
-  font-size: 16px;
-  color: #4b7bec;
 }
 
 .confirm-controls {
   display: flex;
-  gap: 8px;
-  flex: 1.15;
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
 }
 
 .confirm-btn {

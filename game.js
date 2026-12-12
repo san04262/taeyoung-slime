@@ -8,7 +8,6 @@
   const MIN_SLIME_W = 48;
   const MAX_SLIME_W = 590;
   const DEFAULT_FIRST_W = 240;
-  const RESIZE_STEP = 22;
   const GRAVITY = 1650; // 슬라임 낙하 중력 가속도 (px/s^2)
   const MIN_CONTACT_OVERLAP = 8; // 아래 슬라임 위에 걸치기 위한 최소 겹침 폭
   // 캐릭터가 딛고 올라갈 수 있는 최소 단차(발판) 폭
@@ -41,8 +40,6 @@
   const rainbowPaletteEl = document.getElementById('rainbowPalette');
   const hintPill = document.getElementById('hintPill');
   const tiltWarning = document.getElementById('tiltWarning');
-  const shrinkBtn = document.getElementById('shrinkBtn');
-  const stretchBtn = document.getElementById('stretchBtn');
   const confirmBtn = document.getElementById('confirmBtn');
   const freeClimbBtn = document.getElementById('freeClimbBtn');
   const undoBtn = document.getElementById('undoBtn');
@@ -109,7 +106,6 @@
 
   // 드래그 상태: { mode: 'left'|'right'|'body', pointerId, startWorldX, startWorldY, origLeft, origRight, origY }
   let dragState = null;
-  let holdResizeDir = 0;
 
   // 등반 캐릭터 상태
   let climber = null;
@@ -257,6 +253,7 @@
       vy: 0,
       isFalling: !skipDrop,
       hasBounced: false,
+      playSoundOnLand: !skipDrop,
       colorIdx: selectedColorIdx,
       pulse: 1,
       squish: 0,
@@ -529,7 +526,21 @@
   }
 
   // ---------------- 캐릭터 자동 등반 로직 ----------------
+  // 바닥(-1) -> 1층(0) 또는 lowerIdx -> upperIdx 에서 해당 면(side: 'left'|'right')으로 오를 수 있는지 판정
   function canClimbOnSide(lowerIdx, upperIdx, side) {
+    if (lowerIdx === -1) {
+      // 바닥에서 1층(layers[0])으로 오를 때:
+      // 2층(layers[1])이 있는 경우 1층의 해당 면 위에 발 디딜 발판이 열려 있어야 오를 수 있음
+      if (layers.length <= 1) return true;
+      const first = layers[0];
+      const second = layers[1];
+      if (side === 'left') {
+        return (second.left - first.left) >= MIN_LEDGE;
+      } else {
+        return (first.right - second.right) >= MIN_LEDGE;
+      }
+    }
+
     const lower = layers[lowerIdx];
     const upper = layers[upperIdx];
     if (side === 'left') {
@@ -537,6 +548,11 @@
     } else {
       return (lower.right - upper.right) >= MIN_LEDGE;
     }
+  }
+
+  // 해당 면(side)에서 계단 안쪽을 바라보는 방향 ('left'면에서는 오른쪽 +1, 'right'면에서는 왼쪽 -1)
+  function inwardDirForSide(side) {
+    return side === 'left' ? 1 : -1;
   }
 
   function startClimbing() {
@@ -547,7 +563,7 @@
     updateHUD();
 
     const first = layers[0];
-    const startX = Math.max(22, first.left - 34);
+    const startX = Math.max(18, first.left - 34);
 
     climber = {
       charId: selectedCharId,
@@ -564,7 +580,7 @@
       jumpEndX: first.left + 14,
       jumpEndY: SLIME_H,
       jumpProgress: 0,
-      targetX: first.left - 14,
+      targetX: Math.max(16, first.left - 14),
       mood: 'walk',
       bubble: '',
       animTime: 0
@@ -581,15 +597,15 @@
 
     switch (climber.action) {
       case 'APPROACH_FIRST': {
-        const goalX = Math.max(18, layers[0].left - 14);
+        // 바닥에서 1층 왼쪽면 앞으로 걸어가서 오를 수 있는지 판정 시작
+        const goalX = Math.max(16, layers[0].left - 14);
         climber.mood = 'walk';
         climber.dir = goalX >= climber.x ? 1 : -1;
         if (Math.abs(goalX - climber.x) <= walkSpeed * dt) {
           climber.x = goalX;
-          const landX = layers.length === 1
-            ? (layers[0].left + layers[0].right) / 2
-            : Math.min(layers[0].right - 12, layers[0].left + 14);
-          beginJump(landX, SLIME_H, 0);
+          climber.dir = 1; // 왼쪽면에서 오른쪽(계단 쪽)을 바라봄
+          climber.action = 'DECIDE';
+          climber.timer = 0.1;
         } else {
           climber.x += Math.sign(goalX - climber.x) * walkSpeed * dt;
         }
@@ -617,6 +633,7 @@
           spawnCoinEffect(climber.x, climber.y + 34, climber.currentFloor + 1);
 
           climber.triedOpposite = false;
+          climber.dir = inwardDirForSide(climber.side);
           climber.action = 'DECIDE';
           climber.timer = 0.08;
         }
@@ -625,6 +642,8 @@
 
       case 'DECIDE': {
         climber.mood = 'idle';
+        // 항상 현재 서 있는 면에서 계단 안쪽을 바라보며 판정 (왼쪽면 -> 오른쪽 +1, 오른쪽면 -> 왼쪽 -1)
+        climber.dir = inwardDirForSide(climber.side);
         climber.timer -= dt;
         if (climber.timer > 0) break;
 
@@ -637,39 +656,58 @@
 
         const currIdx = climber.currentFloor;
         const nextIdx = currIdx + 1;
-        const currLayer = layers[currIdx];
         const nextLayer = layers[nextIdx];
 
         if (canClimbOnSide(currIdx, nextIdx, climber.side)) {
           climber.bubble = '';
-          if (climber.side === 'left') {
-            climber.jumpTakeOffX = clamp(nextLayer.left - 12, currLayer.left + 6, currLayer.right - 6);
-            climber.pendingLandX = nextIdx === layers.length - 1
-              ? Math.min((nextLayer.left + nextLayer.right) / 2, nextLayer.left + 24)
-              : Math.min(nextLayer.right - 10, nextLayer.left + 16);
+          if (currIdx === -1) {
+            // 바닥에서 1층으로 오르기
+            if (climber.side === 'left') {
+              climber.jumpTakeOffX = Math.max(16, nextLayer.left - 14);
+              climber.pendingLandX = layers.length === 1
+                ? (nextLayer.left + nextLayer.right) / 2
+                : Math.min(nextLayer.right - 10, nextLayer.left + 14);
+            } else {
+              climber.jumpTakeOffX = Math.min(WORLD_W - 16, nextLayer.right + 14);
+              climber.pendingLandX = layers.length === 1
+                ? (nextLayer.left + nextLayer.right) / 2
+                : Math.max(nextLayer.left + 10, nextLayer.right - 14);
+            }
           } else {
-            climber.jumpTakeOffX = clamp(nextLayer.right + 12, currLayer.left + 6, currLayer.right - 6);
-            climber.pendingLandX = nextIdx === layers.length - 1
-              ? Math.max((nextLayer.left + nextLayer.right) / 2, nextLayer.right - 24)
-              : Math.max(nextLayer.left + 10, nextLayer.right - 16);
+            const currLayer = layers[currIdx];
+            if (climber.side === 'left') {
+              climber.jumpTakeOffX = clamp(nextLayer.left - 10, currLayer.left + 5, currLayer.right - 5);
+              climber.pendingLandX = nextIdx === layers.length - 1
+                ? Math.min((nextLayer.left + nextLayer.right) / 2, nextLayer.left + 24)
+                : Math.min(nextLayer.right - 10, nextLayer.left + 14);
+            } else {
+              climber.jumpTakeOffX = clamp(nextLayer.right + 10, currLayer.left + 5, currLayer.right - 5);
+              climber.pendingLandX = nextIdx === layers.length - 1
+                ? Math.max((nextLayer.left + nextLayer.right) / 2, nextLayer.right - 24)
+                : Math.max(nextLayer.left + 10, nextLayer.right - 14);
+            }
           }
           climber.pendingNextIdx = nextIdx;
           climber.action = 'WALK_TO_TAKEOFF';
         } else if (!climber.triedOpposite) {
+          // 현재 면에서 못 오르면 '!'를 띄운 뒤 반대편으로 이동 준비
           climber.triedOpposite = true;
           climber.bubble = '!';
           climber.action = 'TURN_PAUSE';
           climber.timer = 0.28;
           SoundFX.playTurnAround();
-          hintPill.textContent = '❗ 이쪽은 막혔네요! 반대쪽으로 돌아서 올라가요!';
+          const oppName = climber.side === 'left' ? '오른쪽(반대편)' : '왼쪽(반대편)';
+          hintPill.textContent = `❗ 이쪽은 막혔네요! ${oppName}으로 이동해서 확인해 볼게요!`;
         } else {
+          // 반대편으로 가서 돌아보며 체크했는데도 못 오르는 경우 -> 계단 쪽을 바라본 채로 '?' 표시 후 종료
           climber.bubble = '?';
           climber.mood = 'confused';
+          climber.dir = inwardDirForSide(climber.side);
           climber.action = 'BLOCKED_END';
-          climber.timer = 1.05;
-          failedFixFloorIndex = nextIdx;
+          climber.timer = 1.1;
+          failedFixFloorIndex = currIdx === -1 ? 1 : nextIdx;
           SoundFX.playBlocked();
-          hintPill.textContent = '❓ 양쪽 다 밟고 올라갈 계단 턱이 없어요!';
+          hintPill.textContent = '❓ 반대편에서 돌아봐도 올라갈 계단 턱이 없어요!';
         }
         break;
       }
@@ -679,6 +717,7 @@
         const diff = climber.jumpTakeOffX - climber.x;
         if (Math.abs(diff) <= walkSpeed * dt) {
           climber.x = climber.jumpTakeOffX;
+          climber.dir = inwardDirForSide(climber.side);
           beginJump(
             climber.pendingLandX,
             (climber.pendingNextIdx + 1) * SLIME_H,
@@ -694,11 +733,19 @@
       case 'TURN_PAUSE': {
         climber.timer -= dt;
         if (climber.timer <= 0) {
-          const currLayer = layers[climber.currentFloor];
           climber.side = climber.side === 'left' ? 'right' : 'left';
-          climber.targetX = climber.side === 'left'
-            ? currLayer.left + 12
-            : currLayer.right - 12;
+          if (climber.currentFloor === -1) {
+            const first = layers[0];
+            climber.targetX = climber.side === 'left'
+              ? Math.max(16, first.left - 14)
+              : Math.min(WORLD_W - 16, first.right + 14);
+          } else {
+            const currLayer = layers[climber.currentFloor];
+            // 반대편 끝으로 이동 (오른쪽 끝이면 currLayer.right - 5 로 이동해 왼쪽 계단을 마주볼 수 있게 함)
+            climber.targetX = climber.side === 'left'
+              ? currLayer.left + 5
+              : currLayer.right - 5;
+          }
           climber.dir = climber.targetX >= climber.x ? 1 : -1;
           climber.action = 'CROSS_TO_OPPOSITE';
         }
@@ -708,14 +755,32 @@
       case 'CROSS_TO_OPPOSITE': {
         climber.mood = 'walk';
         const diff = climber.targetX - climber.x;
-        climber.dir = diff >= 0 ? 1 : -1;
         if (Math.abs(diff) <= walkSpeed * dt) {
           climber.x = climber.targetX;
+          // 반대편 도착! 이제 계단 쪽(오른쪽 끝이면 왼쪽 dir = -1, 왼쪽 끝이면 오른쪽 dir = +1)으로 휙 돌아보며 오를 수 있는지 확인·체크!
+          climber.dir = inwardDirForSide(climber.side);
+          climber.mood = 'idle';
+          climber.bubble = '👀';
+          climber.action = 'INSPECT_OPPOSITE';
+          climber.timer = 0.42;
+          const lookDirText = climber.side === 'right' ? '왼쪽으로 돌아보며' : '오른쪽으로 돌아보며';
+          hintPill.textContent = `👀 반대편에서 ${lookDirText} 오를 수 있는지 확인 중...`;
+        } else {
+          climber.dir = diff >= 0 ? 1 : -1;
+          climber.x += Math.sign(diff) * walkSpeed * dt;
+        }
+        break;
+      }
+
+      case 'INSPECT_OPPOSITE': {
+        // 반대편 끝에서 계단 쪽(예: 오른쪽 끝에서 왼쪽)으로 돌아본 채 오를 수 있는지 체크하는 단계
+        climber.mood = 'idle';
+        climber.dir = inwardDirForSide(climber.side);
+        climber.timer -= dt;
+        if (climber.timer <= 0) {
           climber.bubble = '';
           climber.action = 'DECIDE';
-          climber.timer = 0.06;
-        } else {
-          climber.x += Math.sign(diff) * walkSpeed * dt;
+          climber.timer = 0;
         }
         break;
       }
@@ -750,14 +815,16 @@
 
       case 'BLOCKED_END': {
         climber.mood = 'confused';
-        climber.dir = Math.sin(climber.animTime * 9) >= 0 ? 1 : -1;
+        // 돌아본 방향(계단 쪽)을 그대로 바라보며 아쉬워함
+        climber.dir = inwardDirForSide(climber.side);
         climber.timer -= dt;
         if (climber.timer <= 0 && phase === 'CLIMBING') {
           phase = 'DONE';
+          const blockedFloorNum = climber.currentFloor === -1 ? 2 : climber.currentFloor + 2;
           showResultModal({
             success: false,
             reason: 'blocked',
-            blockedFloor: climber.currentFloor + 2
+            blockedFloor: blockedFloorNum
           });
         }
         break;
@@ -928,8 +995,6 @@
 
     const isStacking = phase === 'STACKING';
     confirmBtn.disabled = !isStacking || !activeSlime;
-    shrinkBtn.disabled = !isStacking || !activeSlime;
-    stretchBtn.disabled = !isStacking || !activeSlime;
     undoBtn.disabled = !isStacking || layers.length === 0;
 
     if (currentStage === 0) {
@@ -1141,9 +1206,20 @@
       dragState = null;
       canvas.style.cursor = 'grab';
 
-      // 허공에서 마우스를 놓으면 중력으로 자연스럽게 아래(바닥이나 아래 슬라임 위)로 떨어져 착지!
+      // 마우스/손가락을 놓았을 때: 허공이면 아래로 떨어져 닿을 때 사운드 재생, 이미 바닥/슬라임에 닿아 있으면 즉시 놓는 사운드 재생!
       if (activeSlime && wasMode === 'body') {
-        checkActiveSlimeDropIfUnsupported();
+        const landingY = findLandingY(activeSlime.left, activeSlime.right, activeSlime.y);
+        if (activeSlime.y > landingY + 1) {
+          activeSlime.isFalling = true;
+          activeSlime.hasBounced = false;
+          activeSlime.playSoundOnLand = true;
+        } else {
+          activeSlime.y = landingY;
+          activeSlime.isFalling = false;
+          activeSlime.vy = 0;
+          activeSlime.squish = -0.16;
+          SoundFX.playSlimeDrop(0.65);
+        }
       }
     }
   }
@@ -1152,25 +1228,16 @@
     if (!activeSlime) return;
     const landingY = findLandingY(activeSlime.left, activeSlime.right, activeSlime.y);
     if (activeSlime.y > landingY + 0.5) {
+      if (!activeSlime.isFalling) {
+        activeSlime.hasBounced = false;
+        activeSlime.playSoundOnLand = true;
+      }
       activeSlime.isFalling = true;
     } else {
       activeSlime.y = landingY;
       activeSlime.isFalling = false;
       activeSlime.vy = 0;
     }
-  }
-
-  function resizeActiveSlimeByDelta(delta) {
-    if (phase !== 'STACKING' || !activeSlime) return;
-    const center = (activeSlime.left + activeSlime.right) / 2;
-    const newW = clamp((activeSlime.right - activeSlime.left) + delta, MIN_SLIME_W, MAX_SLIME_W);
-    const clamped = clampHorizontalBounds(center - newW / 2, center + newW / 2);
-    activeSlime.left = clamped.left;
-    activeSlime.right = clamped.right;
-    if (!dragState || dragState.mode !== 'body') {
-      checkActiveSlimeDropIfUnsupported();
-    }
-    SoundFX.playStretch(newW / MAX_SLIME_W);
   }
 
   function bindEvents() {
@@ -1188,23 +1255,6 @@
         startStage(Number(btn.dataset.stage));
       });
     });
-
-    const bindHoldBtn = (btn, dir) => {
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        SoundFX.ensureContext();
-        resizeActiveSlimeByDelta(dir * RESIZE_STEP);
-        holdResizeDir = dir;
-      });
-      const stopHold = () => {
-        if (holdResizeDir === dir) holdResizeDir = 0;
-      };
-      btn.addEventListener('pointerup', stopHold);
-      btn.addEventListener('pointerleave', stopHold);
-      btn.addEventListener('pointercancel', stopHold);
-    };
-    bindHoldBtn(shrinkBtn, -1);
-    bindHoldBtn(stretchBtn, 1);
 
     confirmBtn.addEventListener('click', confirmActiveSlime);
     freeClimbBtn.addEventListener('click', () => {
@@ -1274,10 +1324,6 @@
   }
 
   function update(dt, timeSec) {
-    if (holdResizeDir !== 0 && phase === 'STACKING' && activeSlime) {
-      resizeActiveSlimeByDelta(holdResizeDir * 210 * dt);
-    }
-
     // 확정된 슬라임 젤리 탄성 업데이트
     for (const lyr of layers) {
       const force = -lyr.squish * 140;
@@ -1303,6 +1349,10 @@
         if (activeSlime.y <= landingY) {
           activeSlime.y = landingY;
           const impactSpeed = Math.abs(activeSlime.vy);
+          if (activeSlime.playSoundOnLand) {
+            activeSlime.playSoundOnLand = false;
+            SoundFX.playSlimeDrop(clamp(impactSpeed / 550, 0.5, 1.0));
+          }
           if (impactSpeed > 150 && !activeSlime.hasBounced) {
             // 말랑하게 한 번 통! 튀어 오르는 젤리 바운스
             activeSlime.vy = impactSpeed * 0.24;

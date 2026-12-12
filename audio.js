@@ -94,6 +94,49 @@ const SoundFX = (() => {
     osc.stop(now + 0.22);
   }
 
+  // 마우스/터치로 슬라임을 놓아 착지할 때 나는 말랑한 슬라임 사운드 ("철퍽~ 물컹!")
+  function playSlimeDrop(intensity = 0.75) {
+    const ac = ensureContext();
+    if (!ac) return;
+
+    const now = ac.currentTime;
+    const power = Math.min(Math.max(intensity, 0.35), 1.0);
+
+    // 1. 묵직하고 말랑한 바디 착지음
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(175 * (0.85 + power * 0.25), now);
+    osc.frequency.exponentialRampToValueAtTime(78, now + 0.065);
+    osc.frequency.exponentialRampToValueAtTime(195, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(135, now + 0.23);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28 * power, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+    // 2. 물방울 같은 젤리 고음 방울 소리
+    const osc2 = ac.createOscillator();
+    const gain2 = ac.createGain();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(340, now + 0.03);
+    osc2.frequency.exponentialRampToValueAtTime(560, now + 0.12);
+
+    gain2.gain.setValueAtTime(0.001, now);
+    gain2.gain.setValueAtTime(0.11 * power, now + 0.03);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc2.connect(gain2);
+    gain2.connect(ac.destination);
+
+    osc.start(now);
+    osc.stop(now + 0.25);
+    osc2.start(now + 0.03);
+    osc2.stop(now + 0.16);
+  }
+
   // 슬라임 확인(놓기) 시 말랑한 착지음 ("철퍽~ 통!")
   function playSlimeConfirm() {
     const ac = ensureContext();
@@ -278,6 +321,7 @@ const SoundFX = (() => {
     isEnabled,
     playCoin,
     playColorPop,
+    playSlimeDrop,
     playSlimeConfirm,
     playStretch,
     playTurnAround,
