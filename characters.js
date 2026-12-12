@@ -45,8 +45,8 @@ const CharacterSystem = (() => {
       id: 'dino',
       name: '쿵쿵 아기공룡',
       emoji: '🦖',
-      kind: '5칸 보상',
-      unlockStage: 1,
+      kind: 'STAGE 5 보상',
+      unlockStage: 5,
       primary: '#52b788',
       secondary: '#1b4332',
       accent: '#ffd166'
@@ -55,18 +55,38 @@ const CharacterSystem = (() => {
       id: 'robot_jet',
       name: '슈웅 제트로봇',
       emoji: '🚀',
-      kind: '10칸 보상',
-      unlockStage: 2,
+      kind: 'STAGE 10 보상',
+      unlockStage: 10,
       primary: '#ff5d8f',
       secondary: '#5e60ce',
       accent: '#00f5d4'
     },
     {
+      id: 'lion',
+      name: '어흥 아기사자',
+      emoji: '🦁',
+      kind: 'STAGE 20 보상',
+      unlockStage: 20,
+      primary: '#ffb703',
+      secondary: '#ca6702',
+      accent: '#fb8500'
+    },
+    {
+      id: 'robot_ufo',
+      name: '윙윙 우주로봇',
+      emoji: '🛸',
+      kind: 'STAGE 30 보상',
+      unlockStage: 30,
+      primary: '#9b5de5',
+      secondary: '#3a0ca3',
+      accent: '#00bbf9'
+    },
+    {
       id: 'dragon',
       name: '반짝 황금드래곤',
       emoji: '🐉',
-      kind: '15칸 보상',
-      unlockStage: 3,
+      kind: 'STAGE 40 보상',
+      unlockStage: 40,
       primary: '#ffd60a',
       secondary: '#ff8500',
       accent: '#ff006e'
@@ -153,6 +173,20 @@ const CharacterSystem = (() => {
     drawRoundRect(ctx, 3 - legSwing, -9, 7, 10, 3.5);
     ctx.fill();
 
+    // 아기사자 갈기
+    if (ch.id === 'lion') {
+      ctx.fillStyle = ch.secondary;
+      ctx.strokeStyle = '#2b2d42';
+      ctx.lineWidth = 2;
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 14, -24 + Math.sin(ang) * 13, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
     // 통통한 몸통 & 머리
     ctx.fillStyle = ch.primary;
     ctx.strokeStyle = '#2b2d42';
@@ -237,6 +271,14 @@ const CharacterSystem = (() => {
     drawRoundRect(ctx, -15, -36, 30, 28, 7);
     ctx.fill();
     ctx.stroke();
+
+    if (ch.id === 'robot_ufo') {
+      ctx.fillStyle = ch.accent;
+      ctx.beginPath();
+      ctx.ellipse(0, -13, 21, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // 안테나 반짝임
     ctx.strokeStyle = '#1d3557';
