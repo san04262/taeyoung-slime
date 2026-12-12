@@ -693,6 +693,7 @@
       mood: 'walk',
       bubble: '',
       stepsClimbed: 0,
+      stepSoundTimer: 0.04,
       animTime: 0
     };
 
@@ -706,6 +707,15 @@
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => b.bestReach - a.bestReach);
     return candidates[0];
+  }
+
+  function tickWalkStepSound(dt) {
+    if (!climber) return;
+    climber.stepSoundTimer = (climber.stepSoundTimer || 0) - dt;
+    if (climber.stepSoundTimer <= 0) {
+      climber.stepSoundTimer = 0.17;
+      SoundFX.playCharStep(climber.charId);
+    }
   }
 
   function updateClimber(dt) {
@@ -728,6 +738,7 @@
           climber.timer = 0.08;
         } else {
           climber.x += Math.sign(goalX - climber.x) * walkSpeed * dt;
+          tickWalkStepSound(dt);
         }
         break;
       }
@@ -846,6 +857,7 @@
         } else {
           climber.dir = diff >= 0 ? 1 : -1;
           climber.x += Math.sign(diff) * walkSpeed * dt;
+          tickWalkStepSound(dt);
         }
         break;
       }
@@ -889,6 +901,7 @@
         } else {
           climber.dir = diff >= 0 ? 1 : -1;
           climber.x += Math.sign(diff) * walkSpeed * dt;
+          tickWalkStepSound(dt);
         }
         break;
       }
@@ -919,6 +932,7 @@
         } else {
           climber.dir = diff >= 0 ? 1 : -1;
           climber.x += Math.sign(diff) * walkSpeed * dt;
+          tickWalkStepSound(dt);
         }
         break;
       }
@@ -960,6 +974,7 @@
     climber.jumpProgress = 0;
     climber.dir = endX >= climber.x ? 1 : -1;
     climber.action = 'JUMP';
+    SoundFX.playCharJump(climber.charId);
   }
 
   function onClimbSuccess() {
@@ -1243,7 +1258,7 @@
       if (unlocked) {
         card.addEventListener('click', () => {
           selectedCharId = ch.id;
-          SoundFX.playColorPop(2);
+          SoundFX.playCharJump(ch.id);
           updateHUD();
           openCharacterModal();
         });

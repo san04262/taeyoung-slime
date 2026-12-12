@@ -315,6 +315,370 @@ const SoundFX = (() => {
     });
   }
 
+  // 노이즈 버퍼 헬퍼 (제트 분사 / 날개 퍼덕임 사운드용)
+  let noiseBuf = null;
+  function getNoiseBuffer(ac) {
+    if (noiseBuf) return noiseBuf;
+    if (!ac.createBuffer || !ac.sampleRate) return null;
+    const len = Math.floor(ac.sampleRate * 0.3);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    noiseBuf = buf;
+    return buf;
+  }
+
+  let stepAlt = false;
+  let lastStepSoundMs = 0;
+
+  // 캐릭터별 이동(걸음/구동) 효과음
+  function playCharStep(charId = 'dog') {
+    const ac = ensureContext();
+    if (!ac) return;
+
+    const perfNow = performance.now();
+    if (perfNow - lastStepSoundMs < 110) return;
+    lastStepSoundMs = perfNow;
+
+    stepAlt = !stepAlt;
+    const altMul = stepAlt ? 1.0 : 0.91;
+    const now = ac.currentTime;
+
+    if (charId === 'robot_mini') {
+      // 미니로봇: 귀여운 서보모터 "위잉-틱"
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(440 * altMul, now);
+      osc.frequency.linearRampToValueAtTime(550 * altMul, now + 0.038);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.05);
+    } else if (charId === 'robot_tank') {
+      // 네모로봇: 궤도 바퀴 "드르륵-철컥"
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(105 * altMul, now);
+      osc.frequency.linearRampToValueAtTime(145 * altMul, now + 0.05);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(480, now);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    } else if (charId === 'robot_jet') {
+      // 제트로봇: 호버 추진 "슈욱"
+      const buf = getNoiseBuffer(ac);
+      if (buf && ac.createBufferSource) {
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const filter = ac.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(750 * altMul, now);
+        const gain = ac.createGain();
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ac.destination);
+        src.start(now);
+        src.stop(now + 0.065);
+      } else {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(340 * altMul, now);
+        osc.frequency.linearRampToValueAtTime(460 * altMul, now + 0.05);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      }
+    } else if (charId === 'robot_ufo') {
+      // 우주로봇: 반중력 비행접시 "윙~"
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(580 * altMul, now);
+      osc.frequency.exponentialRampToValueAtTime(690 * altMul, now + 0.055);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    } else if (charId === 'dino') {
+      // 아기공룡: 묵직하고 귀여운 발구름 "쿵! 쿵!"
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(130 * altMul, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.075);
+      gain.gain.setValueAtTime(0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    } else if (charId === 'cat') {
+      // 고양이: 사뿐사뿐 부드러운 젤리 발소리
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(290 * altMul, now);
+      osc.frequency.exponentialRampToValueAtTime(185, now + 0.04);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.05);
+    } else if (charId === 'dragon') {
+      // 황금드래곤: 날개 발걸음 + 반짝임
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(980 * altMul, now);
+      osc.frequency.exponentialRampToValueAtTime(1320 * altMul, now + 0.05);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    } else {
+      // 강아지(dog) & 아기사자(lion): 총총총 경쾌한 동물 발걸음
+      const baseF = charId === 'lion' ? 165 : 210;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseF * altMul, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.048);
+      gain.gain.setValueAtTime(0.13, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+  }
+
+  // 캐릭터별 점프 / 인사 특징 효과음 (강아지 "멍!", 고양이 "야옹~", 로봇 전자음/부스터 등!)
+  function playCharJump(charId = 'dog') {
+    const ac = ensureContext();
+    if (!ac) return;
+    const now = ac.currentTime;
+
+    if (charId === 'dog') {
+      // 강아지: 귀엽고 경쾌한 "멍!" (Bark!)
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.exponentialRampToValueAtTime(590, now + 0.038);
+      osc.frequency.exponentialRampToValueAtTime(230, now + 0.125);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(880, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.135);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.145);
+    } else if (charId === 'cat') {
+      // 고양이: 애교 섞인 "야옹~" (Meow!)
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(510, now);
+      osc.frequency.exponentialRampToValueAtTime(860, now + 0.075);
+      osc.frequency.exponentialRampToValueAtTime(540, now + 0.21);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1150, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.26, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.23);
+    } else if (charId === 'robot_mini') {
+      // 미니로봇: 귀여운 디지털 전자음 "삐리릿!"
+      const notes = [680, 960, 1340];
+      notes.forEach((f, idx) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const t = now + idx * 0.042;
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.11, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.05);
+      });
+    } else if (charId === 'robot_tank') {
+      // 네모로봇: 묵직한 유압 스프링 점프 "철컥-부우웅!"
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(125, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.17);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(720, now);
+
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else if (charId === 'dino') {
+      // 아기공룡: 씩씩한 "크앙~!"
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(370, now + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(150, now + 0.19);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.25, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } else if (charId === 'robot_jet') {
+      // 제트로봇: 제트 부스터 점화 "슈우우웅!"
+      const buf = getNoiseBuffer(ac);
+      if (buf && ac.createBufferSource) {
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const filter = ac.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(450, now);
+        filter.frequency.exponentialRampToValueAtTime(1750, now + 0.2);
+        const gain = ac.createGain();
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ac.destination);
+        src.start(now);
+        src.stop(now + 0.23);
+      }
+      const osc = ac.createOscillator();
+      const gain2 = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(790, now + 0.2);
+      gain2.gain.setValueAtTime(0.14, now);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      osc.connect(gain2);
+      gain2.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    } else if (charId === 'lion') {
+      // 아기사자: 당찬 "어-흥!"
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(195, now);
+      osc.frequency.exponentialRampToValueAtTime(330, now + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(250, now + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(380, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.22);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(860, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.25, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } else if (charId === 'robot_ufo') {
+      // 우주로봇: UFO 비행접시 워블 "우워어엉~!"
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.linearRampToValueAtTime(880, now + 0.06);
+      osc.frequency.linearRampToValueAtTime(610, now + 0.12);
+      osc.frequency.linearRampToValueAtTime(1020, now + 0.18);
+      osc.frequency.linearRampToValueAtTime(740, now + 0.22);
+
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } else {
+      // 황금드래곤: 신비로운 날개 도약 + 황금 차임 "샤라랑~!"
+      const notes = [880, 1174.66, 1567.98];
+      notes.forEach((f, idx) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const t = now + idx * 0.045;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.15, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.15);
+      });
+    }
+  }
+
   return {
     ensureContext,
     setEnabled,
@@ -328,6 +692,8 @@ const SoundFX = (() => {
     playBlocked,
     playCollapse,
     playUndo,
-    playFanfare
+    playFanfare,
+    playCharStep,
+    playCharJump
   };
 })();
