@@ -338,13 +338,11 @@
     };
   }
 
-  // ---------------- 2D 다중 블록 접지면 물리 (다리·보조계단·바닥면 완전 지지 지원) ----------------
+  // ---------------- 2D 다중 블록 접지면 물리 (정확한 수직 접촉 하중 전달 & 평평한 바닥 0도 유지) ----------------
   function evaluate2DStability(slimes, terrains) {
     if (slimes.length === 0) {
       return {
         collapsed: false,
-        tiltRad: 0,
-        warningLevel: 0,
         clusterIds: new Set(),
         pivotX: WORLD_W / 2,
         pivotY: 0,
@@ -354,52 +352,44 @@
 
     const allBlocks = [...terrains, ...slimes];
 
-    // 위에서 아래로 질량 및 상부 연결 클러스터 누적
+    // 위에서 아래로 실제 접촉면(Contact Patch) 내부 수직 압축 하중만 전달
     const sortedSlimes = [...slimes].sort((a, b) => b.bottomY - a.bottomY);
     const accMass = new Map();
     const accWeightedX = new Map();
-    const clusterMap = new Map();
+    const soleClusterMap = new Map();
 
     for (const s of sortedSlimes) {
       const w = s.right - s.left;
       const c = (s.left + s.right) / 2;
       accMass.set(s.uid, w);
       accWeightedX.set(s.uid, w * c);
-      clusterMap.set(s.uid, new Set([s.uid]));
+      soleClusterMap.set(s.uid, new Set([s.uid]));
     }
 
-    let worstTiltRad = 0;
-    let worstWarn = 0;
-    let worstCluster = new Set();
-    let worstPivotX = WORLD_W / 2;
-    let worstPivotY = 0;
-    let worstDir = 1;
-
     for (const s of sortedSlimes) {
-      // 바닥(bottomY === 0)에 놓인 블록은 평평한 땅이 받쳐주므로 스스로는 절대 기울지 않음
+      // 평평한 지면(bottomY === 0)에 놓인 블록은 바닥이 100% 받쳐주므로 절대 기울지 않음
       if (s.bottomY <= 1) continue;
 
-      // 바로 아래에서 s를 받치고 있는 모든 블록(지형 + 슬라임) 찾기 -> 양쪽 두 기둥 위 다리도 완벽 지지!
       const supports = [];
       for (const cand of allBlocks) {
         if (cand.uid === s.uid) continue;
         if (Math.abs(cand.topY - s.bottomY) <= 2) {
-          const ov = Math.min(s.right, cand.right) - Math.max(s.left, cand.left);
+          const cL = Math.max(s.left, cand.left);
+          const cR = Math.min(s.right, cand.right);
+          const ov = cR - cL;
           if (ov >= MIN_CONTACT_OVERLAP) {
-            supports.push({ block: cand, overlap: ov });
+            supports.push({ block: cand, cL, cR, overlap: ov });
           }
         }
       }
 
-      const myCluster = clusterMap.get(s.uid);
+      const myCluster = soleClusterMap.get(s.uid);
       const totalM = accMass.get(s.uid);
       const comX = accWeightedX.get(s.uid) / totalM;
 
       if (supports.length === 0) {
         return {
           collapsed: true,
-          tiltRad: 0.22,
-          warningLevel: 2,
           clusterIds: myCluster,
           pivotX: (s.left + s.right) / 2,
           pivotY: s.bottomY,
@@ -407,44 +397,28 @@
         };
       }
 
-      // 다중 지지대의 전체 유효 받침 스팬 [spanLeft, spanRight]
+      // s 아래의 전체 유효 받침 구간 [spanLeft, spanRight]
       let spanLeft = Infinity;
       let spanRight = -Infinity;
       for (const sup of supports) {
-        spanLeft = Math.min(spanLeft, Math.max(s.left, sup.block.left));
-        spanRight = Math.max(spanRight, Math.min(s.right, sup.block.right));
+        if (sup.cL < spanLeft) spanLeft = sup.cL;
+        if (sup.cR > spanRight) spanRight = sup.cR;
       }
 
-      // 클러스터 내 좌우 최대 돌출 확인
-      let clusterMinL = s.left;
-      let clusterMaxR = s.right;
-      for (const sl of slimes) {
-        if (myCluster.has(sl.uid)) {
-          clusterMinL = Math.min(clusterMinL, sl.left);
-          clusterMaxR = Math.max(clusterMaxR, sl.right);
-        }
-      }
-
-      const rightOverhang = clusterMaxR - spanRight;
-      const leftOverhang = spanLeft - clusterMinL;
-
+      // s 자체가 실제 받침 모서리 밖 허공으로 돌출되어 있고, 합산 작용점(comX)이 그 모서리 밖으로 벗어났을 때만 붕괴!
       const collapseGrace = 4;
-      if (rightOverhang > 1 && comX > spanRight + collapseGrace) {
+      if (s.right > spanRight + 1 && comX > spanRight + collapseGrace) {
         return {
           collapsed: true,
-          tiltRad: 0.22,
-          warningLevel: 2,
           clusterIds: myCluster,
           pivotX: spanRight,
           pivotY: s.bottomY,
           dir: 1
         };
       }
-      if (leftOverhang > 1 && comX < spanLeft - collapseGrace) {
+      if (s.left < spanLeft - 1 && comX < spanLeft - collapseGrace) {
         return {
           collapsed: true,
-          tiltRad: -0.22,
-          warningLevel: 2,
           clusterIds: myCluster,
           pivotX: spanLeft,
           pivotY: s.bottomY,
@@ -452,57 +426,59 @@
         };
       }
 
-      // 아슬아슬 돌출 경고 체크 (바닥면이 받침 스팬 안에 다 닿아 있으면 0도!)
-      const spanW = Math.max(10, spanRight - spanLeft);
-      const edgeZone = Math.min(20, spanW * 0.3);
-      if (rightOverhang > 1 && comX > spanRight - edgeZone) {
-        const ratio = clamp((comX - (spanRight - edgeZone)) / (edgeZone + collapseGrace), 0, 1);
-        const rad = ratio * 0.15;
-        const warn = ratio > 0.55 ? 2 : 1;
-        if (Math.abs(rad) > Math.abs(worstTiltRad)) {
-          worstTiltRad = rad;
-          worstWarn = warn;
-          worstCluster = new Set(myCluster);
-          worstPivotX = spanRight;
-          worstPivotY = s.bottomY;
-          worstDir = 1;
-        }
-      } else if (leftOverhang > 1 && comX < spanLeft + edgeZone) {
-        const ratio = clamp(((spanLeft + edgeZone) - comX) / (edgeZone + collapseGrace), 0, 1);
-        const rad = -ratio * 0.15;
-        const warn = ratio > 0.55 ? 2 : 1;
-        if (Math.abs(rad) > Math.abs(worstTiltRad)) {
-          worstTiltRad = rad;
-          worstWarn = warn;
-          worstCluster = new Set(myCluster);
-          worstPivotX = spanLeft;
-          worstPivotY = s.bottomY;
-          worstDir = -1;
-        }
-      }
-
-      // 아래 받침 슬라임들에게 하중 분배 전달
-      let totalOverlap = 0;
-      for (const sup of supports) totalOverlap += sup.overlap;
-      for (const sup of supports) {
+      // 아래 받침 블록들로 수직 하중 전달: 하중 작용점은 반드시 각 받침 블록과 맞닿은 접지면 [cL, cR] 내부에만 작용함!
+      if (supports.length === 1) {
+        const sup = supports[0];
         if (!sup.block.isTerrain && accMass.has(sup.block.uid)) {
-          const share = sup.overlap / totalOverlap;
-          accMass.set(sup.block.uid, accMass.get(sup.block.uid) + totalM * share);
-          accWeightedX.set(sup.block.uid, accWeightedX.get(sup.block.uid) + accWeightedX.get(s.uid) * share);
-          const parentSet = clusterMap.get(sup.block.uid);
-          myCluster.forEach((id) => parentSet.add(id));
+          const pressureX = clamp(comX, sup.cL, sup.cR);
+          accMass.set(sup.block.uid, accMass.get(sup.block.uid) + totalM);
+          accWeightedX.set(sup.block.uid, accWeightedX.get(sup.block.uid) + totalM * pressureX);
+          const parentCluster = soleClusterMap.get(sup.block.uid);
+          myCluster.forEach((id) => parentCluster.add(id));
+        }
+      } else if (supports.length === 2) {
+        // 양쪽 두 받침대(다리 구조): 지렛대 원리로 수직 반력 배분, 작용점은 각 접지면 내부 [cL, cR]
+        supports.sort((a, b) => (a.cL + a.cR) - (b.cL + b.cR));
+        const supL = supports[0];
+        const supR = supports[1];
+        const pL = clamp(comX, supL.cL, supL.cR);
+        const pR = clamp(comX, supR.cL, supR.cR);
+        const shareR = (pR - pL) < 1 ? 0.5 : clamp((comX - pL) / (pR - pL), 0, 1);
+        const shareL = 1 - shareR;
+
+        if (!supL.block.isTerrain && accMass.has(supL.block.uid)) {
+          const mL = totalM * shareL;
+          accMass.set(supL.block.uid, accMass.get(supL.block.uid) + mL);
+          accWeightedX.set(supL.block.uid, accWeightedX.get(supL.block.uid) + mL * pL);
+        }
+        if (!supR.block.isTerrain && accMass.has(supR.block.uid)) {
+          const mR = totalM * shareR;
+          accMass.set(supR.block.uid, accMass.get(supR.block.uid) + mR);
+          accWeightedX.set(supR.block.uid, accWeightedX.get(supR.block.uid) + mR * pR);
+        }
+      } else {
+        const weights = supports.map((sup) => {
+          const px = clamp(comX, sup.cL, sup.cR);
+          return { sup, px, w: 1 / (Math.abs(comX - px) + 10) };
+        });
+        let wSum = 0;
+        for (const item of weights) wSum += item.w;
+        for (const item of weights) {
+          if (!item.sup.block.isTerrain && accMass.has(item.sup.block.uid)) {
+            const mShare = totalM * (item.w / wSum);
+            accMass.set(item.sup.block.uid, accMass.get(item.sup.block.uid) + mShare);
+            accWeightedX.set(item.sup.block.uid, accWeightedX.get(item.sup.block.uid) + mShare * item.px);
+          }
         }
       }
     }
 
     return {
       collapsed: false,
-      tiltRad: worstTiltRad,
-      warningLevel: worstWarn,
-      clusterIds: worstCluster,
-      pivotX: worstPivotX,
-      pivotY: worstPivotY,
-      dir: worstDir
+      clusterIds: new Set(),
+      pivotX: WORLD_W / 2,
+      pivotY: 0,
+      dir: 1
     };
   }
 
@@ -529,11 +505,10 @@
     SoundFX.playSlimeConfirm();
 
     const stability = evaluate2DStability(slimeBlocks, terrainBlocks);
-    targetTilt = stability.tiltRad;
-    unstableClusterIds = stability.clusterIds;
-    tiltPivotX = stability.pivotX;
-    tiltPivotY = stability.pivotY;
-    warningLevel = stability.warningLevel;
+    currentTilt = 0;
+    targetTilt = 0;
+    unstableClusterIds = new Set();
+    warningLevel = stability.collapsed ? 2 : 0;
 
     if (stability.collapsed) {
       triggerCollapse(stability);
@@ -1107,13 +1082,10 @@
     }
     lastCollapseUndoable = false;
 
-    const stability = evaluate2DStability(slimeBlocks, terrainBlocks);
-    currentTilt = stability.tiltRad;
-    targetTilt = stability.tiltRad;
-    unstableClusterIds = stability.clusterIds;
-    tiltPivotX = stability.pivotX;
-    tiltPivotY = stability.pivotY;
-    warningLevel = stability.warningLevel;
+    currentTilt = 0;
+    targetTilt = 0;
+    unstableClusterIds = new Set();
+    warningLevel = 0;
 
     phase = 'STACKING';
     if (restored) {
@@ -1590,7 +1562,7 @@
       }
     }
 
-    // 실시간 균형 미리보기
+    // 실시간 붕괴 위험 미리보기 (정지한 아래 슬라임들은 항상 0도 수평 유지! 실제로 놓으면 떨어질 위치일 때만 현재 슬라임에 경고 표시)
     if (phase === 'STACKING') {
       const isSettled = activeSlime &&
         (!dragState || dragState.mode !== 'body') &&
@@ -1608,11 +1580,10 @@
         : slimeBlocks;
 
       const stability = evaluate2DStability(evalSlimes, terrainBlocks);
-      targetTilt = stability.tiltRad;
-      unstableClusterIds = stability.clusterIds;
-      tiltPivotX = stability.pivotX;
-      tiltPivotY = stability.pivotY;
-      warningLevel = stability.collapsed ? 2 : stability.warningLevel;
+      currentTilt = 0;
+      targetTilt = 0;
+      unstableClusterIds = new Set();
+      warningLevel = stability.collapsed ? 2 : 0;
 
       if (warningLevel >= 2 && slimeBlocks.length >= 1) {
         tiltWarning.classList.remove('hidden');
@@ -1620,11 +1591,6 @@
         tiltWarning.classList.add('hidden');
       }
     }
-
-    const wobble = warningLevel >= 1 && phase === 'STACKING'
-      ? Math.sin(timeSec * (warningLevel === 2 ? 9 : 5)) * (warningLevel === 2 ? 0.014 : 0.006)
-      : 0;
-    currentTilt = lerp(currentTilt, targetTilt + wobble, Math.min(1, dt * 10));
 
     if (phase === 'COLLAPSING') {
       collapseVel += collapseDir * 2.8 * dt;
