@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>태영이의 무지개 슬라임 계단 쌓기!</title>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <div id="app">
@@ -137,6 +137,27 @@
             </div>
             <button class="option-toggle-btn" id="soundBtn" title="소리 켜기/끄기">🔊 켜짐</button>
           </div>
+
+          <div class="option-row option-volume-row">
+            <div class="option-volume-head">
+              <span class="option-title">🎚️ 사운드 크기</span>
+              <span class="volume-value-pill" id="volumeValueText">75%</span>
+            </div>
+            <div class="volume-slider-wrap">
+              <span class="vol-icon">🔈</span>
+              <input
+                type="range"
+                id="volumeSlider"
+                class="volume-slider"
+                min="0"
+                max="100"
+                step="5"
+                value="75"
+                aria-label="사운드 크기"
+              />
+              <span class="vol-icon">🔊</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -160,9 +181,9 @@
     </div>
   </div>
 
-  <script defer src="audio.js?v=12"></script>
-  <script defer src="characters.js?v=12"></script>
-  <script defer src="stages.js?v=12"></script>
-  <script defer src="game.js?v=12"></script>
+  <script defer src="audio.js?v=13"></script>
+  <script defer src="characters.js?v=13"></script>
+  <script defer src="stages.js?v=13"></script>
+  <script defer src="game.js?v=13"></script>
 </body>
 </html>

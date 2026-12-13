@@ -52,6 +52,8 @@
   const openOptionsBtn = document.getElementById('openOptionsBtn');
   const optionsModal = document.getElementById('optionsModal');
   const closeOptionsBtn = document.getElementById('closeOptionsBtn');
+  const volumeSlider = document.getElementById('volumeSlider');
+  const volumeValueText = document.getElementById('volumeValueText');
 
   const stageMapModal = document.getElementById('stageMapModal');
   const closeStageMapBtn = document.getElementById('closeStageMapBtn');
@@ -1755,21 +1757,48 @@
       startStage(currentStage);
     });
 
+    function syncSoundUI() {
+      const on = SoundFX.isEnabled();
+      const pct = Math.round(SoundFX.getVolume() * 100);
+      soundBtn.textContent = on && pct > 0 ? '🔊 켜짐' : '🔇 꺼짐';
+      soundBtn.classList.toggle('is-off', !on || pct === 0);
+      if (volumeSlider) volumeSlider.value = String(on ? pct : 0);
+      if (volumeValueText) volumeValueText.textContent = `${on ? pct : 0}%`;
+    }
+
     soundBtn.addEventListener('click', () => {
       const next = !SoundFX.isEnabled();
       SoundFX.setEnabled(next);
-      soundBtn.textContent = next ? '🔊 켜짐' : '🔇 꺼짐';
-      soundBtn.classList.toggle('is-off', !next);
+      if (next && SoundFX.getVolume() <= 0) {
+        SoundFX.setVolume(0.75);
+      }
+      syncSoundUI();
       if (next) SoundFX.playColorPop(0);
     });
+
+    if (volumeSlider) {
+      volumeSlider.addEventListener('input', () => {
+        const pct = Number(volumeSlider.value);
+        SoundFX.setVolume(pct / 100);
+        if (pct === 0) {
+          SoundFX.setEnabled(false);
+        } else if (!SoundFX.isEnabled()) {
+          SoundFX.setEnabled(true);
+        }
+        syncSoundUI();
+      });
+      volumeSlider.addEventListener('change', () => {
+        if (SoundFX.isEnabled() && SoundFX.getVolume() > 0) {
+          SoundFX.playColorPop(4);
+        }
+      });
+    }
 
     if (openOptionsBtn && optionsModal) {
       openOptionsBtn.addEventListener('click', () => {
         SoundFX.ensureContext();
         SoundFX.playColorPop(2);
-        const on = SoundFX.isEnabled();
-        soundBtn.textContent = on ? '🔊 켜짐' : '🔇 꺼짐';
-        soundBtn.classList.toggle('is-off', !on);
+        syncSoundUI();
         optionsModal.classList.remove('hidden');
       });
       if (closeOptionsBtn) {
