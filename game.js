@@ -7,10 +7,8 @@
   const WORLD_W = 700;
   const GROUND_H = 68;
   const SLIME_H = 36; // 20층 = 720px, 40층 = 1440px, 60층 = 2160px
-  const PLAY_LEFT = 30;
-  const PLAY_RIGHT = 670;
+  const EDGE_HANDLE_MARGIN = 36;
   const MIN_SLIME_W = 46;
-  const MAX_SLIME_W = 590;
   const DEFAULT_FIRST_W = 220;
   const GRAVITY = 1650;
   const MIN_CONTACT_OVERLAP = 8;
@@ -134,6 +132,26 @@
   let cameraY = 0;
   let targetCameraY = 0;
 
+  function getVisibleLeft() {
+    return -offsetX / (renderScale || 1);
+  }
+
+  function getVisibleRight() {
+    return WORLD_W + offsetX / (renderScale || 1);
+  }
+
+  function getPlayLeft() {
+    return getVisibleLeft() + EDGE_HANDLE_MARGIN;
+  }
+
+  function getPlayRight() {
+    return getVisibleRight() - EDGE_HANDLE_MARGIN;
+  }
+
+  function getMaxSlimeW() {
+    return Math.max(590, getPlayRight() - getPlayLeft());
+  }
+
   let dragState = null;
 
   // 등반 캐릭터 상태
@@ -151,7 +169,7 @@
   for (let i = 0; i < 185; i++) {
     const isCrossStar = i % 3 === 0;
     spaceStars.push({
-      x: 16 + Math.random() * (WORLD_W - 32),
+      x: -180 + Math.random() * (WORLD_W + 360),
       y: 1860 + Math.random() * 2050,
       r: isCrossStar ? (2.4 + Math.random() * 2.8) : (1.1 + Math.random() * 2.0),
       isCross: isCrossStar,
@@ -318,15 +336,17 @@
   }
 
   function clampHorizontalBounds(left, right) {
-    const w = clamp(right - left, MIN_SLIME_W, MAX_SLIME_W);
+    const playLeft = getPlayLeft();
+    const playRight = getPlayRight();
+    const w = clamp(right - left, MIN_SLIME_W, getMaxSlimeW());
     let l = left;
     let r = left + w;
-    if (l < PLAY_LEFT) {
-      l = PLAY_LEFT;
+    if (l < playLeft) {
+      l = playLeft;
       r = l + w;
     }
-    if (r > PLAY_RIGHT) {
-      r = PLAY_RIGHT;
+    if (r > playRight) {
+      r = playRight;
       l = r - w;
     }
     return { left: l, right: r };
@@ -355,7 +375,7 @@
     } else if (topTerrain) {
       defaultW = clamp((topTerrain.right - topTerrain.left) - 26, 86, 230);
     }
-    const width = clamp(customWidth !== null ? customWidth : defaultW, MIN_SLIME_W, MAX_SLIME_W);
+    const width = clamp(customWidth !== null ? customWidth : defaultW, MIN_SLIME_W, getMaxSlimeW());
 
     let center = WORLD_W / 2;
     if (customCenter !== null) {
@@ -664,8 +684,8 @@
       id: 'P_0_0',
       level: 0,
       topY: 0,
-      left: 12,
-      right: WORLD_W - 12,
+      left: getVisibleLeft() + 10,
+      right: getVisibleRight() - 10,
       bestReach: 0
     }];
 
@@ -721,7 +741,7 @@
 
     if (side === 'left') {
       if (P.level === 0) {
-        if (Q.left < PLAY_LEFT - 4) return false;
+        if (Q.left < getPlayLeft() - 6) return false;
       } else {
         if ((Q.left - P.left) < MIN_LEDGE) return false;
       }
@@ -735,7 +755,7 @@
       return true;
     } else {
       if (P.level === 0) {
-        if (Q.right > PLAY_RIGHT + 4) return false;
+        if (Q.right > getPlayRight() + 6) return false;
       } else {
         if ((P.right - Q.right) < MIN_LEDGE) return false;
       }
@@ -768,7 +788,7 @@
     }
     const firstBlock = slimeBlocks[0] || terrainBlocks[0];
     return {
-      x: firstBlock ? clamp(firstBlock.left - 30, 20, 140) : 95,
+      x: firstBlock ? clamp(firstBlock.left - 30, getVisibleLeft() + 18, 140) : 95,
       y: 0,
       campLevel: 0
     };
@@ -797,9 +817,10 @@
 
     const nextLv = graph.byLevel[startPlat.level + 1] || [];
     const firstLeft = nextLv.length > 0 ? nextLv[0].left : 240;
-    const startX = startPlat.level === 0 ? Math.max(16, firstLeft - 34) : startPlat.left + 12;
+    const minGroundX = getVisibleLeft() + 16;
+    const startX = startPlat.level === 0 ? Math.max(minGroundX, firstLeft - 34) : startPlat.left + 12;
     const firstGoalX = startPlat.level === 0
-      ? Math.max(16, firstLeft - 14)
+      ? Math.max(minGroundX, firstLeft - 14)
       : clamp(firstLeft - 10, startPlat.left + 5, startPlat.right - 5);
 
     climber = {
@@ -938,14 +959,14 @@
           const Q = bestSame;
           if (climber.side === 'left') {
             climber.jumpTakeOffX = currP.level === 0
-              ? Math.max(14, Q.left - 14)
+              ? Math.max(getVisibleLeft() + 14, Q.left - 14)
               : clamp(Q.left - 10, currP.left + 5, currP.right - 5);
             climber.pendingLandX = Q.level >= goalFloors
               ? Math.min((Q.left + Q.right) / 2, Q.left + 24)
               : Math.min(Q.right - 10, Q.left + 14);
           } else {
             climber.jumpTakeOffX = currP.level === 0
-              ? Math.min(WORLD_W - 14, Q.right + 14)
+              ? Math.min(getVisibleRight() - 14, Q.right + 14)
               : clamp(Q.right + 10, currP.left + 5, currP.right - 5);
             climber.pendingLandX = Q.level >= goalFloors
               ? Math.max((Q.left + Q.right) / 2, Q.right - 24)
@@ -999,8 +1020,8 @@
             const minL = lv1.length > 0 ? Math.min(...lv1.map((p) => p.left)) : 200;
             const maxR = lv1.length > 0 ? Math.max(...lv1.map((p) => p.right)) : 500;
             climber.targetX = climber.side === 'left'
-              ? Math.max(16, minL - 14)
-              : Math.min(WORLD_W - 16, maxR + 14);
+              ? Math.max(getVisibleLeft() + 16, minL - 14)
+              : Math.min(getVisibleRight() - 16, maxR + 14);
           } else {
             climber.targetX = climber.side === 'left'
               ? currP.left + 5
@@ -1630,19 +1651,19 @@
     if (dragState.mode === 'left') {
       activeSlime.left = clamp(
         dragState.origLeft + dx,
-        Math.max(PLAY_LEFT, dragState.origRight - MAX_SLIME_W),
+        getPlayLeft(),
         dragState.origRight - MIN_SLIME_W
       );
       checkActiveSlimeDropIfUnsupported();
-      SoundFX.playStretch((activeSlime.right - activeSlime.left) / MAX_SLIME_W);
+      SoundFX.playStretch((activeSlime.right - activeSlime.left) / getMaxSlimeW());
     } else if (dragState.mode === 'right') {
       activeSlime.right = clamp(
         dragState.origRight + dx,
         dragState.origLeft + MIN_SLIME_W,
-        Math.min(PLAY_RIGHT, dragState.origLeft + MAX_SLIME_W)
+        getPlayRight()
       );
       checkActiveSlimeDropIfUnsupported();
-      SoundFX.playStretch((activeSlime.right - activeSlime.left) / MAX_SLIME_W);
+      SoundFX.playStretch((activeSlime.right - activeSlime.left) / getMaxSlimeW());
     } else if (dragState.mode === 'body') {
       canvas.style.cursor = 'grabbing';
       if (Math.hypot(dx, dy) > 6) {
@@ -2208,15 +2229,17 @@
       ctx.setLineDash([10, 7]);
       ctx.strokeStyle = reached ? '#4ade80' : (cameraY > 1550 ? '#fde047' : '#ffffff');
       ctx.lineWidth = reached ? 4 : 3;
+      const playL = getPlayLeft();
+      const playR = getPlayRight();
       ctx.beginPath();
-      ctx.moveTo(PLAY_LEFT, goalY);
-      ctx.lineTo(PLAY_RIGHT, goalY);
+      ctx.moveTo(playL, goalY);
+      ctx.lineTo(playR, goalY);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // 왼쪽 & 오른쪽 양쪽에 눈에 확 띄는 골인 깃발·트로피 표시!
       const badgeW = reached ? 176 : 126;
-      const badgeX = PLAY_RIGHT - badgeW - 4;
+      const badgeX = playR - badgeW - 4;
       const bob = Math.sin(timeSec * 5) * 3;
 
       ctx.fillStyle = reached ? '#22c55e' : '#ffb703';
@@ -2244,10 +2267,10 @@
     groundGrad.addColorStop(0.3, world.groundMid);
     groundGrad.addColorStop(1, world.groundBot);
     ctx.fillStyle = groundGrad;
-    ctx.fillRect(-300, 0, WORLD_W + 600, GROUND_H + 120);
+    ctx.fillRect(-500, 0, WORLD_W + 1000, GROUND_H + 120);
 
     ctx.fillStyle = world.groundTop;
-    ctx.fillRect(-300, 0, WORLD_W + 600, 6);
+    ctx.fillRect(-500, 0, WORLD_W + 1000, 6);
 
     if (world.id === 1) {
       [65, 165, 520, 625].forEach((fx, i) => {
@@ -2292,14 +2315,16 @@
     // 1) 원경 산맥 (7 ~ 9.5층 높이: y = -250 ~ -340)
     ctx.fillStyle = farMtColor;
     ctx.beginPath();
-    ctx.moveTo(-180, 0);
+    ctx.moveTo(-360, 0);
+    ctx.lineTo(-175, -265);
     ctx.lineTo(-40, -240);
     ctx.lineTo(115, -335);
     ctx.lineTo(265, -210);
     ctx.lineTo(430, -345);
     ctx.lineTo(590, -230);
     ctx.lineTo(745, -315);
-    ctx.lineTo(890, 0);
+    ctx.lineTo(890, -225);
+    ctx.lineTo(1060, 0);
     ctx.closePath();
     ctx.fill();
 
@@ -2337,19 +2362,19 @@
     // 2) 중경 둥근 언덕 (3.5 ~ 5층 높이: y = -125 ~ -185)
     ctx.fillStyle = midHillColor;
     ctx.beginPath();
-    ctx.moveTo(-200, 0);
+    ctx.moveTo(-360, 0);
     ctx.quadraticCurveTo(30, -210, 250, -130);
     ctx.quadraticCurveTo(470, -55, 680, -185);
-    ctx.quadraticCurveTo(810, -230, 920, 0);
+    ctx.quadraticCurveTo(860, -230, 1060, 0);
     ctx.closePath();
     ctx.fill();
 
     // 3) 근경 낮은 동산 (1.5 ~ 3층 높이: y = -65 ~ -110)
     ctx.fillStyle = nearHillColor;
     ctx.beginPath();
-    ctx.moveTo(-200, 0);
+    ctx.moveTo(-360, 0);
     ctx.quadraticCurveTo(150, -95, 360, -115);
-    ctx.quadraticCurveTo(560, -135, 900, 0);
+    ctx.quadraticCurveTo(620, -135, 1060, 0);
     ctx.closePath();
     ctx.fill();
 
