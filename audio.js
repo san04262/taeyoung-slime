@@ -287,8 +287,8 @@ const SoundFX = (() => {
 
     switch (charId) {
       case 'dog':
-        // 강아지: 일관된 귀여운 강아지 소리(dog1) 하나만 깔끔하게 재생 (큰개/작은개 섞임 방지!)
-        playSample('dog1', { volume: 0.72, rate: 1.06, isCharVoice: true });
+        // 강아지: 귀여운 작은 강아지 소리(dog2)로 통일!
+        playSample('dog2', { volume: 0.72, rate: 1.26, isCharVoice: true });
         break;
 
       case 'cat':
@@ -338,7 +338,7 @@ const SoundFX = (() => {
 
     switch (charId) {
       case 'dog':
-        if (!playSample('dog1', { volume: 0.96, rate: 1.02, isCharVoice: true })) {
+        if (!playSample('dog2', { volume: 0.94, rate: 1.22, isCharVoice: true })) {
           playFootThump(350, 580, 0.12, 0.3);
         }
         break;
@@ -406,9 +406,9 @@ const SoundFX = (() => {
 
     switch (charId) {
       case 'dog':
-        // 같은 강아지(dog1)가 신나서 멍! 멍! (겹치지 않도록 0.24초 간격 순차 재생)
-        playSample('dog1', { volume: 1.0, rate: 1.04, delay: 0.04, isCharVoice: true });
-        playSample('dog1', { volume: 1.0, rate: 1.14, delay: 0.28, isCharVoice: true });
+        // 귀여운 작은 강아지(dog2)가 신나서 멍! 멍! (겹치지 않도록 0.24초 간격 순차 재생)
+        playSample('dog2', { volume: 0.96, rate: 1.24, delay: 0.04, isCharVoice: true });
+        playSample('dog2', { volume: 0.96, rate: 1.36, delay: 0.26, isCharVoice: true });
         break;
 
       case 'cat':
@@ -464,9 +464,9 @@ const SoundFX = (() => {
 
     switch (charId) {
       case 'dog':
-        // 시무룩한 강아지(같은 dog1 낮은 톤) "멍..." 후 띠용
-        playSample('dog1', { volume: 0.95, rate: 0.78, delay: 0.02, isCharVoice: true });
-        playSample('oops', { volume: 0.72, rate: 1.0, delay: 0.26, isCharVoice: true });
+        // 귀여운 작은 강아지(dog2) 시무룩 "멍..." 후 띠용
+        playSample('dog2', { volume: 0.9, rate: 1.04, delay: 0.02, isCharVoice: true });
+        playSample('oops', { volume: 0.72, rate: 1.05, delay: 0.24, isCharVoice: true });
         break;
 
       case 'cat':
