@@ -41,30 +41,32 @@ html, body {
   z-index: 12;
 }
 
-/* 상단 바 */
+/* 상단 바 — 1줄 고정, 좌우 빈 공간 없이 꽉 채움 */
 .top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 7px 10px;
   background: linear-gradient(180deg, #ffffff 0%, #f1f7ff 100%);
   border-bottom: 3px solid #cfe3ff;
   z-index: 10;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .stage-map-btn {
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 44px;
-  padding: 0 14px;
-  border-radius: 16px;
+  justify-content: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 15px;
   border: 3px solid #ffa000;
   background: linear-gradient(180deg, #fff6b3 0%, #ffd54f 100%);
   box-shadow: 0 3px 0 #e08900;
   cursor: pointer;
+  flex-shrink: 0;
   transition: transform 0.1s ease;
 }
 
@@ -78,9 +80,10 @@ html, body {
 }
 
 .stage-map-btn .stage-name {
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 900;
   color: #543000;
+  white-space: nowrap;
 }
 
 .stage-map-btn .map-caret {
@@ -90,81 +93,79 @@ html, body {
 .status-badges {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
 }
 
 .counter-badge {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: center;
   gap: 3px;
-  padding: 5px 14px;
-  border-radius: 999px;
+  width: 100%;
+  max-width: 250px;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 15px;
   background: linear-gradient(135deg, #4f8cff 0%, #7a5cff 100%);
   color: #ffffff;
   font-weight: 900;
-  box-shadow: 0 3px 10px rgba(79, 140, 255, 0.32);
+  box-shadow: 0 3px 0 #3b66d4;
+  white-space: nowrap;
 }
 
 .counter-badge.goal-reached {
   background: linear-gradient(135deg, #16a34a 0%, #059669 100%);
-  box-shadow: 0 0 0 3px #bbf7d0, 0 4px 12px rgba(22, 163, 74, 0.4);
+  box-shadow: 0 0 0 3px #bbf7d0, 0 3px 0 #047857;
 }
 
 .badge-icon {
-  font-size: 15px;
-  margin-right: 2px;
+  font-size: 16px;
+  margin-right: 1px;
 }
 
 #currentHeight {
-  font-size: 23px;
+  font-size: 22px;
   color: #fff275;
 }
 
 .counter-badge .slash,
 #targetHeight {
-  font-size: 18px;
+  font-size: 17.5px;
 }
 
 .counter-badge .unit {
-  font-size: 14px;
+  font-size: 13.5px;
   margin-left: 1px;
 }
 
-.slime-used-pill {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: #edf4ff;
-  border: 2px solid #c9ddff;
-  color: #2e4a7d;
-  font-size: 14px;
+.slime-used-inline {
+  font-size: 13.5px;
   font-weight: 800;
-}
-
-.mini-unit {
-  font-size: 12px;
+  color: #e0f2fe;
+  margin-left: 3px;
 }
 
 .top-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 42px;
-  min-width: 42px;
-  padding: 0 9px;
+  gap: 5px;
+  height: 46px;
+  min-width: 46px;
+  padding: 0 11px;
   border: 3px solid #d4e3f8;
-  border-radius: 14px;
+  border-radius: 15px;
   background: #ffffff;
-  font-size: 19px;
+  font-size: 22px;
   cursor: pointer;
   box-shadow: 0 3px 0 #c5d7f2;
   transition: transform 0.1s ease;
@@ -186,10 +187,18 @@ html, body {
   box-shadow: 0 3px 0 #f07ab3;
 }
 
+.options-btn {
+  background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+  border-color: #cbd5e1;
+  box-shadow: 0 3px 0 #94a3b8;
+  padding: 0;
+}
+
 .mini-label {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 800;
   color: #7c2452;
+  white-space: nowrap;
 }
 
 /* 중앙 캔버스 영역 */
@@ -228,6 +237,55 @@ html, body {
   text-overflow: ellipsis;
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 40, 100, 0.14);
+}
+
+/* 게임 화면 좌측 플로팅 도구 버튼 (취소 / 다시) */
+.canvas-side-tools {
+  position: absolute;
+  top: 52px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  z-index: 8;
+}
+
+.side-tool-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  border: 3px solid rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 10px rgba(20, 45, 90, 0.2), 0 3px 0 #c5d7f2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+
+.side-tool-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 6px rgba(20, 45, 90, 0.16), 0 1px 0 #c5d7f2;
+}
+
+.side-tool-btn:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.side-tool-icon {
+  font-size: 21px;
+  line-height: 1.05;
+}
+
+.side-tool-text {
+  font-size: 11px;
+  font-weight: 900;
+  color: #2b4570;
+  line-height: 1;
 }
 
 .tilt-warning {
@@ -632,6 +690,74 @@ html, body {
   cursor: not-allowed;
 }
 
+/* 옵션 설정 모달 */
+.options-modal-card {
+  max-width: 400px;
+}
+
+.options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #f4f8ff;
+  border: 2.5px solid #d7e6ff;
+}
+
+.option-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.option-title {
+  font-size: 17px;
+  font-weight: 900;
+  color: #1f3354;
+}
+
+.option-sub {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #5e7396;
+}
+
+.option-toggle-btn {
+  min-width: 104px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 3px solid #16a34a;
+  background: linear-gradient(180deg, #4ade80 0%, #22c55e 100%);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #15803d;
+  transition: transform 0.1s ease;
+}
+
+.option-toggle-btn:active {
+  transform: translateY(2px);
+}
+
+.option-toggle-btn.is-off {
+  border-color: #94a3b8;
+  background: linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%);
+  box-shadow: 0 3px 0 #64748b;
+  color: #1e293b;
+}
+
 /* 결과 모달 */
 .result-emoji {
   font-size: 60px;
@@ -712,45 +838,92 @@ html, body {
     padding: 4px 8px;
   }
   .top-bar {
-    padding: 6px 8px;
+    padding: 6px 6px;
     gap: 5px;
   }
   .stage-map-btn {
-    height: 38px;
-    padding: 0 10px;
+    height: 46px;
+    padding: 0 9px;
+    gap: 4px;
+  }
+  .stage-map-btn .world-icon {
+    font-size: 18px;
   }
   .stage-map-btn .stage-name {
-    font-size: 14.5px;
+    font-size: 14px;
+  }
+  .stage-map-btn .map-caret {
+    font-size: 14px;
+  }
+  .counter-badge {
+    height: 46px;
+    padding: 0 8px;
+    max-width: none;
   }
   #currentHeight {
-    font-size: 19px;
+    font-size: 20px;
   }
-  .slime-used-pill {
-    padding: 4px 8px;
-    font-size: 12.5px;
+  .counter-badge .slash,
+  #targetHeight {
+    font-size: 16px;
+  }
+  .slime-used-inline {
+    font-size: 12px;
   }
   .mini-label {
     display: none;
   }
-  .icon-btn {
-    height: 38px;
-    min-width: 38px;
-    padding: 0 7px;
-    font-size: 17px;
+  .top-actions {
+    gap: 5px;
   }
-  .color-swatch {
-    width: 39px;
-    height: 39px;
+  .icon-btn {
+    height: 46px;
+    min-width: 46px;
+    padding: 0;
+    font-size: 23px;
+  }
+  .canvas-side-tools {
+    top: 48px;
+    left: 8px;
+    gap: 8px;
+  }
+  .side-tool-btn {
+    width: 52px;
+    height: 52px;
+    border-radius: 15px;
+  }
+  .side-tool-icon {
+    font-size: 21px;
+  }
+  .bottom-panel {
+    padding: 8px 8px 10px;
+    gap: 8px;
   }
   .rainbow-palette {
-    gap: 7px;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .color-swatch {
+    width: clamp(38px, 12vw, 46px);
+    height: clamp(38px, 12vw, 46px);
+    border-width: 3.5px;
+  }
+  .confirm-controls {
+    max-width: 100%;
+    gap: 8px;
   }
   .confirm-btn, .go-btn {
-    height: 50px;
-    font-size: 17.5px;
+    height: 54px;
+    font-size: 18.5px;
+  }
+  .go-btn.ready-pulse {
+    height: 56px;
+    font-size: 20px;
   }
   .hint-pill {
     font-size: 12.5px;
     padding: 5px 11px;
+    top: 8px;
   }
 }

@@ -7,14 +7,14 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>태영이의 무지개 슬라임 계단 쌓기!</title>
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=12" />
 </head>
 <body>
   <div id="app">
     <!-- 태영이 전용 타이틀 배너 -->
     <div class="title-banner">🌈 태영이의 무지개 슬라임 계단 쌓기! ✨</div>
 
-    <!-- 상단 바: 캐주얼 스테이지 맵 버튼, 목표 높이/슬라임 수, 도구 -->
+    <!-- 상단 바: 빈 공간 없이 1줄 꽉 채움 (스테이지 선택 / 높이·개수 / 캐릭터 / 옵션) -->
     <header class="top-bar">
       <button class="stage-map-btn" id="openStageMapBtn" title="스테이지 선택 맵 열기">
         <span class="world-icon" id="stageWorldEmoji">🌿</span>
@@ -29,11 +29,9 @@
           <span class="slash">/</span>
           <span id="targetHeight">3</span>
           <span class="unit">층</span>
-        </div>
-        <div class="slime-used-pill" title="사용한 슬라임 개수 (제한 없음)">
-          <span>🟢</span>
-          <span id="usedSlimeCount">0</span>
-          <span class="mini-unit">개</span>
+          <span class="slime-used-inline" title="사용한 슬라임 개수">
+            · 🟢<span id="usedSlimeCount">0</span>
+          </span>
         </div>
       </div>
 
@@ -42,9 +40,7 @@
           <span id="selectedCharEmoji">🐶</span>
           <span class="mini-label">친구들</span>
         </button>
-        <button class="icon-btn" id="undoBtn" title="방금 놓은 슬라임 취소">↩️</button>
-        <button class="icon-btn" id="resetBtn" title="처음부터">🔄</button>
-        <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">🔊</button>
+        <button class="icon-btn options-btn" id="openOptionsBtn" title="옵션 설정">⚙️</button>
       </div>
     </header>
 
@@ -55,6 +51,18 @@
       <!-- 상단 안내 배너 -->
       <div class="hint-pill" id="hintPill">
         🎨 원하는 곳에 슬라임을 여러 개 쌓고 [🚀 출발!]을 눌러보세요!
+      </div>
+
+      <!-- 좌측 플로팅 도구 버튼 (되돌리기 / 새로고침) -->
+      <div class="canvas-side-tools">
+        <button class="side-tool-btn" id="undoBtn" title="방금 놓은 슬라임 취소">
+          <span class="side-tool-icon">↩️</span>
+          <span class="side-tool-text">취소</span>
+        </button>
+        <button class="side-tool-btn" id="resetBtn" title="처음부터 다시 쌓기">
+          <span class="side-tool-icon">🔄</span>
+          <span class="side-tool-text">다시</span>
+        </button>
       </div>
 
       <!-- 균형 경고 표시 -->
@@ -113,6 +121,26 @@
       </div>
     </div>
 
+    <!-- 옵션 설정 모달 -->
+    <div class="modal-backdrop hidden" id="optionsModal">
+      <div class="modal-card options-modal-card">
+        <div class="map-modal-header">
+          <h2 class="modal-title">⚙️ 옵션 설정</h2>
+          <button class="close-x-btn" id="closeOptionsBtn" title="닫기">✖</button>
+        </div>
+
+        <div class="options-list">
+          <div class="option-row">
+            <div class="option-info">
+              <span class="option-title">🔊 게임 소리</span>
+              <span class="option-sub">캐릭터 목소리 · 효과음</span>
+            </div>
+            <button class="option-toggle-btn" id="soundBtn" title="소리 켜기/끄기">🔊 켜짐</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 클리어 / 실패 결과 모달 -->
     <div class="modal-backdrop hidden" id="resultModal">
       <div class="modal-card result-card">
@@ -132,9 +160,9 @@
     </div>
   </div>
 
-  <script defer src="audio.js?v=11"></script>
-  <script defer src="characters.js?v=11"></script>
-  <script defer src="stages.js?v=11"></script>
-  <script defer src="game.js?v=11"></script>
+  <script defer src="audio.js?v=12"></script>
+  <script defer src="characters.js?v=12"></script>
+  <script defer src="stages.js?v=12"></script>
+  <script defer src="game.js?v=12"></script>
 </body>
 </html>

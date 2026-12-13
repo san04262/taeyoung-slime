@@ -49,6 +49,9 @@
   const soundBtn = document.getElementById('soundBtn');
   const openCharModalBtn = document.getElementById('openCharModalBtn');
   const selectedCharEmojiEl = document.getElementById('selectedCharEmoji');
+  const openOptionsBtn = document.getElementById('openOptionsBtn');
+  const optionsModal = document.getElementById('optionsModal');
+  const closeOptionsBtn = document.getElementById('closeOptionsBtn');
 
   const stageMapModal = document.getElementById('stageMapModal');
   const closeStageMapBtn = document.getElementById('closeStageMapBtn');
@@ -1755,9 +1758,31 @@
     soundBtn.addEventListener('click', () => {
       const next = !SoundFX.isEnabled();
       SoundFX.setEnabled(next);
-      soundBtn.textContent = next ? '🔊' : '🔇';
+      soundBtn.textContent = next ? '🔊 켜짐' : '🔇 꺼짐';
+      soundBtn.classList.toggle('is-off', !next);
       if (next) SoundFX.playColorPop(0);
     });
+
+    if (openOptionsBtn && optionsModal) {
+      openOptionsBtn.addEventListener('click', () => {
+        SoundFX.ensureContext();
+        SoundFX.playColorPop(2);
+        const on = SoundFX.isEnabled();
+        soundBtn.textContent = on ? '🔊 켜짐' : '🔇 꺼짐';
+        soundBtn.classList.toggle('is-off', !on);
+        optionsModal.classList.remove('hidden');
+      });
+      if (closeOptionsBtn) {
+        closeOptionsBtn.addEventListener('click', () => {
+          optionsModal.classList.add('hidden');
+        });
+      }
+      optionsModal.addEventListener('click', (e) => {
+        if (e.target === optionsModal) {
+          optionsModal.classList.add('hidden');
+        }
+      });
+    }
 
     openCharModalBtn.addEventListener('click', openCharacterModal);
     closeCharModalBtn.addEventListener('click', () => {
