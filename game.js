@@ -140,19 +140,19 @@
   let climber = null;
   let paradeFriends = [];
 
-  // 이펙트 & 20층 단위(0~720 하늘, 720~1440 대기권, 1440+ 우주) 우주 배경 요소들
+  // 이펙트 & 고도 구간별(1~10층 지상과 하늘 -> 20~40층 하늘 -> 40~60층 대기권 -> 60층+ 우주) 배경 요소들
   let coins = [];
   let confetti = [];
   const spaceStars = [];
   const shootingStars = [];
   let nextMeteorTimer = 2.0;
 
-  // 대기권 상부(33층 = 고도 1188px)부터 깊은 우주(95층 = 고도 3420px)까지 별 165개 배치
-  for (let i = 0; i < 165; i++) {
+  // 대기권 상부(52층 = 고도 1872px)부터 깊은 우주(108층 = 고도 3888px)까지 별 185개 배치
+  for (let i = 0; i < 185; i++) {
     const isCrossStar = i % 3 === 0;
     spaceStars.push({
       x: 16 + Math.random() * (WORLD_W - 32),
-      y: 1180 + Math.random() * 2400,
+      y: 1860 + Math.random() * 2050,
       r: isCrossStar ? (2.4 + Math.random() * 2.8) : (1.1 + Math.random() * 2.0),
       isCross: isCrossStar,
       phase: Math.random() * Math.PI * 2,
@@ -1325,7 +1325,7 @@
     } else if (Number.isFinite(goal)) {
       hintPill.textContent = `🏁 ${goal}층 골인 깃발까지 쌓아보세요! (이미 놓은 슬라임도 클릭하면 다시 잡을 수 있어요)`;
     } else {
-      hintPill.textContent = '1~20층 하늘 → 21~40층 대기권 → 41층+ 우주까지 마음껏 쌓고 [🚀 출발!]';
+      hintPill.textContent = '1~10층 지상과 하늘 → 20~40층 하늘 → 40~60층 대기권 → 60층+ 우주까지 쌓아봐요!';
     }
   }
 
@@ -1895,12 +1895,12 @@
     }
     cameraY = lerp(cameraY, targetCameraY, Math.min(1, dt * 6.5));
 
-    // 38층 이상(우주 경계~깊은 우주, cameraY > 1100)에서 별똥별(유성) 등장!
-    if (cameraY > 1100) {
+    // 56층 이상(우주 경계~깊은 우주, cameraY > 1780)에서 별똥별(유성) 등장!
+    if (cameraY > 1780) {
       nextMeteorTimer -= dt;
       if (nextMeteorTimer <= 0) {
         nextMeteorTimer = 2.2 + Math.random() * 2.8;
-        const baseAlt = Math.max(1420, cameraY + 240 + Math.random() * 220);
+        const baseAlt = Math.max(2160, cameraY + 240 + Math.random() * 220);
         shootingStars.push({
           x: 120 + Math.random() * 520,
           y: baseAlt,
@@ -1949,7 +1949,7 @@
     });
   }
 
-  // ---------------- 렌더링 (20층 단위: 1~20층 하늘 -> 21~40층 대기권 -> 41층+ 우주) ----------------
+  // ---------------- 렌더링 (1~10층 지상과 하늘 -> 20~40층 하늘 -> 40~60층 대기권 -> 60층+ 우주) ----------------
   function render(timeSec) {
     ctx.clearRect(0, 0, viewW, viewH);
 
@@ -2029,30 +2029,37 @@
     ctx.restore();
   }
 
-  // 20층(720px) 단위로 천천히 서서히 변하는 [1~20층 지상 하늘 -> 21~40층 대기권 -> 41~60층+ 우주]
+  // 고도 구간별로 확실히 구분되는 배경색:
+  // [1~10층 지상과 낮은 하늘] -> [20~40층 밝고 푸른 하늘] -> [40~60층 대기권·성층권] -> [60층+ 깊은 우주]
   function drawSkyAtmosphereSpace() {
     const world = StageSystem.getWorldForStage(currentStage);
 
-    // cameraY 0 ~ 560     (약 1 ~ 20층): 지상 낮 하늘 -> 높은 상공 푸른 하늘
-    // cameraY 560 ~ 1280  (약 21 ~ 40층): 대기권·성층권 진입 -> 짙은 코발트 블루 -> 열권 경계
-    // cameraY 1280 ~ 2000+(약 41 ~ 60층+): 깊은 우주 밤하늘
+    // cameraY 0 ~ 500      (1~10층 지상과 하늘 -> 20층 하늘 진입): 따스한 지상 수평선 하늘 -> 상쾌한 하늘색
+    // cameraY 500 ~ 1240   (20~40층 하늘 구간): 어두워지지 않고 맑고 밝은 푸른 낮 하늘 유지!
+    // cameraY 1240 ~ 1960  (40~60층 대기권·성층권 구간): 푸른 하늘 -> 코발트 블루 -> 성층권 남색
+    // cameraY 1960 ~ 2680+ (60층+ 우주 구간): 대기권 경계 너머 칠흑 같은 별빛 우주
     let topCol, midCol, botCol;
 
-    if (cameraY <= 560) {
-      const t = clamp(cameraY / 560, 0, 1);
-      topCol = lerpColor(world.skyLowTop, '#247ba0', t);
-      midCol = lerpColor(lerpColor(world.skyLowTop, world.skyLowBot, 0.5), '#5cc8f2', t);
-      botCol = lerpColor(world.skyLowBot, '#bceaff', t);
-    } else if (cameraY <= 1280) {
-      const t = clamp((cameraY - 560) / 720, 0, 1);
-      topCol = lerpColor('#247ba0', '#0a1130', t);
-      midCol = lerpColor('#5cc8f2', '#17366e', t);
-      botCol = lerpColor('#bceaff', '#2d669f', t);
+    if (cameraY <= 500) {
+      const t = clamp(cameraY / 500, 0, 1);
+      topCol = lerpColor(world.skyLowTop, '#2ea8e6', t);
+      midCol = lerpColor(lerpColor(world.skyLowTop, world.skyLowBot, 0.52), '#7fd8ff', t);
+      botCol = lerpColor(world.skyLowBot, '#d6f3ff', t);
+    } else if (cameraY <= 1240) {
+      const t = clamp((cameraY - 500) / 740, 0, 1);
+      topCol = lerpColor('#2ea8e6', '#1b6ca8', t);
+      midCol = lerpColor('#7fd8ff', '#4ea8de', t);
+      botCol = lerpColor('#d6f3ff', '#9dd9f3', t);
+    } else if (cameraY <= 1960) {
+      const t = clamp((cameraY - 1240) / 720, 0, 1);
+      topCol = lerpColor('#1b6ca8', '#09102e', t);
+      midCol = lerpColor('#4ea8de', '#163268', t);
+      botCol = lerpColor('#9dd9f3', '#2b5f98', t);
     } else {
-      const t = clamp((cameraY - 1280) / 680, 0, 1);
-      topCol = lerpColor('#0a1130', '#02030a', t);
-      midCol = lerpColor('#17366e', '#080c24', t);
-      botCol = lerpColor('#2d669f', '#12183f', t);
+      const t = clamp((cameraY - 1960) / 700, 0, 1);
+      topCol = lerpColor('#09102e', '#02030a', t);
+      midCol = lerpColor('#163268', '#070b22', t);
+      botCol = lerpColor('#2b5f98', '#11173b', t);
     }
 
     const grad = ctx.createLinearGradient(0, 0, 0, viewH);
@@ -2064,59 +2071,74 @@
   }
 
   function drawAltitudeWorldScenery(timeSec) {
-    // --- Zone 1: 1 ~ 20층 지상 하늘 (고도 0 ~ 720px) ---
-    drawFluffyCloud(105 + Math.sin(timeSec * 0.4) * 14, -145, 0.95, 0.86);
-    drawFluffyCloud(560 - Math.sin(timeSec * 0.35) * 16, -240, 1.08, 0.84);
-    drawFluffyCloud(170 + Math.cos(timeSec * 0.3) * 14, -370, 0.9, 0.78);
-    drawFluffyCloud(525 + Math.sin(timeSec * 0.28) * 16, -510, 0.95, 0.75);
-    drawFluffyCloud(140 - Math.cos(timeSec * 0.32) * 15, -640, 0.82, 0.68);
+    const world = StageSystem.getWorldForStage(currentStage);
 
-    // 13층 부근 알록달록 열기구
-    drawHotAirBalloon(565, -455 + Math.sin(timeSec * 1.4) * 8);
+    // --- Zone 1: 1 ~ 10층 지상과 하늘 (고도 0 ~ 360px, 10~20층에서 하늘로 자연스럽게 연결) ---
+    drawBrightSun(605, -330, timeSec);
+    drawFluffyCloud(115 + Math.sin(timeSec * 0.35) * 10, -215, 0.85, 0.82);
+    drawFluffyCloud(465 - Math.sin(timeSec * 0.32) * 12, -310, 0.92, 0.84);
+    drawFluffyCloud(195 + Math.cos(timeSec * 0.28) * 12, -455, 0.88, 0.82);
+    drawGroundLandscape(world);
 
-    // --- Zone 2: 21 ~ 40층 대기권·성층권 (고도 720 ~ 1440px) ---
+    // --- Zone 2: 20 ~ 40층 푸른 하늘 (고도 720 ~ 1440px) ---
+    drawFluffyCloud(540 + Math.sin(timeSec * 0.3) * 15, -620, 0.98, 0.88);
+    drawFluffyCloud(125 - Math.cos(timeSec * 0.34) * 16, -755, 1.08, 0.9);
+    drawFluffyCloud(515 + Math.sin(timeSec * 0.27) * 16, -910, 1.02, 0.86);
+    drawFluffyCloud(160 + Math.cos(timeSec * 0.31) * 15, -1085, 0.96, 0.82);
+    drawFluffyCloud(495 - Math.sin(timeSec * 0.29) * 15, -1275, 0.9, 0.78);
+    drawFluffyCloud(145 + Math.sin(timeSec * 0.26) * 14, -1390, 0.82, 0.72);
+
+    // 하늘을 나는 새 떼 (18층, 24층)
+    drawFlyingBirds(250 + Math.sin(timeSec * 0.7) * 18, -660, timeSec);
+    drawFlyingBirds(420 - Math.cos(timeSec * 0.6) * 20, -855, timeSec + 1.2);
+
+    // 27층 부근 두둥실 알록달록 열기구 & 34층 부근 귀여운 여객기
+    drawHotAirBalloon(575, -965 + Math.sin(timeSec * 1.4) * 8);
+    drawCuteAirplane(210 + Math.sin(timeSec * 0.55) * 36, -1215 + Math.cos(timeSec * 1.1) * 5);
+
+    // --- Zone 3: 40 ~ 60층 대기권·성층권 (고도 1440 ~ 2160px) ---
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(75, -830);
-    ctx.quadraticCurveTo(185, -844, 285, -828);
-    ctx.moveTo(415, -990);
-    ctx.quadraticCurveTo(535, -1005, 630, -988);
-    ctx.moveTo(110, -1160);
-    ctx.quadraticCurveTo(220, -1172, 320, -1158);
+    ctx.moveTo(75, -1540);
+    ctx.quadraticCurveTo(185, -1554, 290, -1538);
+    ctx.moveTo(410, -1720);
+    ctx.quadraticCurveTo(535, -1736, 635, -1718);
+    ctx.moveTo(105, -1910);
+    ctx.quadraticCurveTo(220, -1924, 325, -1908);
     ctx.stroke();
     ctx.restore();
 
-    // 32층 부근 성층권 기상관측 기구
-    drawWeatherBalloon(565, -1150 + Math.sin(timeSec * 1.8) * 7);
+    // 51층 부근 성층권 기상관측 기구
+    drawWeatherBalloon(565, -1840 + Math.sin(timeSec * 1.8) * 7);
 
-    // 40층(고도 1440px) 지구의 둥근 푸른 대기권/오존층 경계 빛띠 아크!
+    // 60층(고도 2150px) 지구의 둥근 푸른 대기권/오존층 경계 빛띠 아크!
     ctx.save();
     ctx.beginPath();
-    ctx.arc(WORLD_W / 2, -145, 1285, -Math.PI * 0.65, -Math.PI * 0.35);
-    ctx.strokeStyle = 'rgba(114, 239, 221, 0.36)';
+    ctx.arc(WORLD_W / 2, -865, 1285, -Math.PI * 0.65, -Math.PI * 0.35);
+    ctx.strokeStyle = 'rgba(114, 239, 221, 0.38)';
     ctx.lineWidth = 30;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(WORLD_W / 2, -145, 1298, -Math.PI * 0.65, -Math.PI * 0.35);
-    ctx.strokeStyle = 'rgba(72, 202, 228, 0.24)';
+    ctx.arc(WORLD_W / 2, -865, 1298, -Math.PI * 0.65, -Math.PI * 0.35);
+    ctx.strokeStyle = 'rgba(72, 202, 228, 0.25)';
     ctx.lineWidth = 16;
     ctx.stroke();
     ctx.restore();
 
-    // --- Zone 3: 41 ~ 60층+ 깊은 우주 (고도 1440px 이상) ---
-    drawNebulaGlow(190, -1680, 190, 'rgba(155, 93, 229, 0.24)');
-    drawNebulaGlow(510, -1980, 210, 'rgba(0, 187, 249, 0.22)');
-    drawNebulaGlow(240, -2380, 230, 'rgba(241, 91, 181, 0.2)');
+    // --- Zone 4: 60층+ 깊은 우주 (고도 2160px 이상) ---
+    drawNebulaGlow(190, -2380, 195, 'rgba(155, 93, 229, 0.24)');
+    drawNebulaGlow(510, -2720, 215, 'rgba(0, 187, 249, 0.22)');
+    drawNebulaGlow(235, -3120, 235, 'rgba(241, 91, 181, 0.2)');
 
-    // 대기권 상부(cameraY > 920)부터 별이 서서히 나타나 40층 이상 우주에서 선명하게 반짝임!
-    const starVis = clamp((cameraY - 920) / 380, 0, 1);
+    // 대기권 상부(52층~, cameraY > 1600)부터 별이 서서히 나타나 60층 이상 우주에서 선명하게 반짝임!
+    const starVis = clamp((cameraY - 1600) / 400, 0, 1);
     if (starVis > 0.02) {
       for (const s of spaceStars) {
-        const altFactor = clamp((s.y - 1150) / 300, 0.2, 1);
+        const altFactor = clamp((s.y - 1850) / 320, 0.2, 1);
         const twinkle = 0.45 + 0.55 * Math.sin(timeSec * s.speed + s.phase);
         const alpha = starVis * altFactor * twinkle;
         if (alpha <= 0.03) continue;
@@ -2170,12 +2192,12 @@
       ctx.restore();
     }
 
-    // 43층~65층 우주 천체들
-    drawCrescentMoon(115, -1560);
-    drawCuteSatellite(555 + Math.sin(timeSec * 0.9) * 14, -1660, timeSec);
-    drawPlanetMars(145, -1860);
-    drawRingedSaturn(570, -2080);
-    drawIcePlanet(210, -2360);
+    // 63층 ~ 88층 우주 천체들
+    drawCrescentMoon(115, -2280);
+    drawCuteSatellite(555 + Math.sin(timeSec * 0.9) * 14, -2410, timeSec);
+    drawPlanetMars(145, -2630);
+    drawRingedSaturn(570, -2880);
+    drawIcePlanet(210, -3160);
 
     // --- 목표 층수 골인 라인 & 직관적인 황금 트로피 배너 (6살 아이가 한눈에 목표 높이를 인지!) ---
     const goal = stageConfig.goalFloors;
@@ -2184,7 +2206,7 @@
       const reached = hasReachedStageGoal();
       ctx.save();
       ctx.setLineDash([10, 7]);
-      ctx.strokeStyle = reached ? '#4ade80' : (cameraY > 950 ? '#fde047' : '#ffffff');
+      ctx.strokeStyle = reached ? '#4ade80' : (cameraY > 1550 ? '#fde047' : '#ffffff');
       ctx.lineWidth = reached ? 4 : 3;
       ctx.beginPath();
       ctx.moveTo(PLAY_LEFT, goalY);
@@ -2217,7 +2239,6 @@
     }
 
     // --- 테마 월드별 바닥 지면 ---
-    const world = StageSystem.getWorldForStage(currentStage);
     const groundGrad = ctx.createLinearGradient(0, 0, 0, GROUND_H + 60);
     groundGrad.addColorStop(0, world.groundTop);
     groundGrad.addColorStop(0.3, world.groundMid);
@@ -2240,6 +2261,234 @@
         ctx.fill();
       });
     }
+  }
+
+  // 1 ~ 10층(고도 0 ~ 360px) 구간을 '지상과 하늘'로 확실히 느끼게 해주는 원경 산맥·언덕·나무 풍경
+  function drawGroundLandscape(world) {
+    ctx.save();
+
+    let farMtColor = 'rgba(116, 198, 157, 0.42)';
+    let midHillColor = 'rgba(82, 183, 136, 0.55)';
+    let nearHillColor = 'rgba(64, 145, 108, 0.45)';
+
+    if (world.id === 2) {
+      farMtColor = 'rgba(233, 196, 106, 0.48)';
+      midHillColor = 'rgba(244, 162, 97, 0.52)';
+      nearHillColor = 'rgba(231, 111, 81, 0.38)';
+    } else if (world.id === 3) {
+      farMtColor = 'rgba(144, 224, 239, 0.45)';
+      midHillColor = 'rgba(168, 218, 220, 0.5)';
+      nearHillColor = 'rgba(116, 198, 157, 0.4)';
+    } else if (world.id === 4) {
+      farMtColor = 'rgba(148, 163, 184, 0.5)';
+      midHillColor = 'rgba(203, 213, 225, 0.6)';
+      nearHillColor = 'rgba(148, 163, 184, 0.45)';
+    } else if (world.id === 5) {
+      farMtColor = 'rgba(100, 116, 139, 0.46)';
+      midHillColor = 'rgba(71, 85, 105, 0.5)';
+      nearHillColor = 'rgba(51, 65, 85, 0.45)';
+    }
+
+    // 1) 원경 산맥 (7 ~ 9.5층 높이: y = -250 ~ -340)
+    ctx.fillStyle = farMtColor;
+    ctx.beginPath();
+    ctx.moveTo(-180, 0);
+    ctx.lineTo(-40, -240);
+    ctx.lineTo(115, -335);
+    ctx.lineTo(265, -210);
+    ctx.lineTo(430, -345);
+    ctx.lineTo(590, -230);
+    ctx.lineTo(745, -315);
+    ctx.lineTo(890, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // 만년설 봉우리 하이라이트 (산 정상 부분에 하얀 눈모자)
+    if (world.id === 1 || world.id === 4) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      const peaks = [
+        { x: 115, y: -335, lx: -40, ly: -240, rx: 265, ry: -210 },
+        { x: 430, y: -345, lx: 265, ly: -210, rx: 590, ry: -230 },
+        { x: 745, y: -315, lx: 590, ly: -230, rx: 890, ry: 0 }
+      ];
+      for (const pk of peaks) {
+        const t = 0.28;
+        ctx.beginPath();
+        ctx.moveTo(pk.x, pk.y);
+        ctx.lineTo(lerp(pk.x, pk.lx, t), lerp(pk.y, pk.ly, t));
+        ctx.lineTo(pk.x, pk.y + 42);
+        ctx.lineTo(lerp(pk.x, pk.rx, t), lerp(pk.y, pk.ry, t));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 월드 2 사막 피라미드 원경 (5~7층 높이)
+    if (world.id === 2) {
+      ctx.fillStyle = 'rgba(217, 119, 6, 0.38)';
+      ctx.beginPath();
+      ctx.moveTo(470, 0);
+      ctx.lineTo(560, -215);
+      ctx.lineTo(650, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 2) 중경 둥근 언덕 (3.5 ~ 5층 높이: y = -125 ~ -185)
+    ctx.fillStyle = midHillColor;
+    ctx.beginPath();
+    ctx.moveTo(-200, 0);
+    ctx.quadraticCurveTo(30, -210, 250, -130);
+    ctx.quadraticCurveTo(470, -55, 680, -185);
+    ctx.quadraticCurveTo(810, -230, 920, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3) 근경 낮은 동산 (1.5 ~ 3층 높이: y = -65 ~ -110)
+    ctx.fillStyle = nearHillColor;
+    ctx.beginPath();
+    ctx.moveTo(-200, 0);
+    ctx.quadraticCurveTo(150, -95, 360, -115);
+    ctx.quadraticCurveTo(560, -135, 900, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4) 지상 나무·선인장 실루엣 (1~2.5층 높이, 플레이 영역 양옆 위주로 아기자기하게 배치)
+    if (world.id === 2) {
+      // 귀여운 사막 선인장
+      ctx.fillStyle = 'rgba(42, 157, 143, 0.75)';
+      [58, 638].forEach((cx) => {
+        roundRectPath(ctx, cx - 5, -54, 10, 54, 5);
+        ctx.fill();
+        roundRectPath(ctx, cx - 16, -40, 12, 7, 3.5);
+        ctx.fill();
+        roundRectPath(ctx, cx - 16, -50, 7, 15, 3.5);
+        ctx.fill();
+        roundRectPath(ctx, cx + 4, -34, 12, 7, 3.5);
+        ctx.fill();
+        roundRectPath(ctx, cx + 9, -46, 7, 17, 3.5);
+        ctx.fill();
+      });
+    } else if (world.id === 4) {
+      // 눈 덮인 전나무
+      [52, 92, 615, 655].forEach((tx, idx) => {
+        const s = idx % 2 === 0 ? 1 : 0.82;
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.7)';
+        ctx.fillRect(tx - 3 * s, -18 * s, 6 * s, 18 * s);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(tx, -68 * s);
+        ctx.lineTo(tx - 20 * s, -18 * s);
+        ctx.lineTo(tx + 20 * s, -18 * s);
+        ctx.closePath();
+        ctx.fill();
+      });
+    } else {
+      // 동글동글 귀여운 초원 나무들
+      [48, 88, 618, 658].forEach((tx, idx) => {
+        const s = idx % 2 === 0 ? 1.0 : 0.8;
+        ctx.fillStyle = 'rgba(127, 79, 36, 0.68)';
+        ctx.fillRect(tx - 4 * s, -24 * s, 8 * s, 24 * s);
+        ctx.fillStyle = idx % 2 === 0 ? 'rgba(64, 145, 108, 0.76)' : 'rgba(82, 183, 136, 0.76)';
+        ctx.beginPath();
+        ctx.arc(tx, -38 * s, 18 * s, 0, Math.PI * 2);
+        ctx.arc(tx - 11 * s, -29 * s, 13 * s, 0, Math.PI * 2);
+        ctx.arc(tx + 11 * s, -29 * s, 13 * s, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    ctx.restore();
+  }
+
+  function drawBrightSun(x, y, timeSec) {
+    ctx.save();
+    ctx.translate(x, y);
+    const pulse = 1 + Math.sin(timeSec * 2.2) * 0.05;
+    const glow = ctx.createRadialGradient(0, 0, 10, 0, 0, 58 * pulse);
+    glow.addColorStop(0, 'rgba(255, 243, 176, 0.95)');
+    glow.addColorStop(0.45, 'rgba(255, 209, 102, 0.45)');
+    glow.addColorStop(1, 'rgba(255, 209, 102, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 58 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFlyingBirds(x, y, timeSec) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = 'rgba(30, 58, 138, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    const flap = Math.sin(timeSec * 6) * 4;
+    const offsets = [
+      { dx: 0, dy: 0, s: 1 },
+      { dx: 22, dy: -10, s: 0.82 },
+      { dx: -18, dy: -12, s: 0.76 }
+    ];
+    for (const b of offsets) {
+      ctx.beginPath();
+      ctx.moveTo(b.dx - 9 * b.s, b.dy - flap * b.s);
+      ctx.quadraticCurveTo(b.dx - 4 * b.s, b.dy - 6 * b.s, b.dx, b.dy);
+      ctx.quadraticCurveTo(b.dx + 4 * b.s, b.dy - 6 * b.s, b.dx + 9 * b.s, b.dy - flap * b.s);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCuteAirplane(x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    // 비행운(구름 꼬리)
+    const trail = ctx.createLinearGradient(-95, 0, -24, 0);
+    trail.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    trail.addColorStop(1, 'rgba(255, 255, 255, 0.72)');
+    ctx.strokeStyle = trail;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-95, 2);
+    ctx.lineTo(-24, 2);
+    ctx.stroke();
+
+    // 꼬리 날개
+    ctx.fillStyle = '#ef476f';
+    ctx.beginPath();
+    ctx.moveTo(-22, -2);
+    ctx.lineTo(-30, -15);
+    ctx.lineTo(-15, -2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 동체
+    ctx.fillStyle = '#ffffff';
+    roundRectPath(ctx, -25, -7, 50, 14, 7);
+    ctx.fill();
+
+    // 주날개
+    ctx.fillStyle = '#118ab2';
+    ctx.beginPath();
+    ctx.moveTo(-4, 2);
+    ctx.lineTo(-13, 14);
+    ctx.lineTo(4, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 창문들
+    ctx.fillStyle = '#38bdf8';
+    [-10, -2, 6, 14].forEach((wx) => {
+      ctx.beginPath();
+      ctx.arc(wx, -1, 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
   }
 
   function drawHotAirBalloon(x, y) {
