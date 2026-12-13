@@ -10,7 +10,7 @@ const StageSystem = (() => {
   const WORLDS = [
     {
       id: 1,
-      name: '초록 잔디 숲 (지상과 하늘)',
+      name: '초록 잔디 숲',
       emoji: '🌿',
       range: [1, 10],
       groundTop: '#9ef01a',
@@ -21,7 +21,7 @@ const StageSystem = (() => {
     },
     {
       id: 2,
-      name: '쿵쿵 공룡 사막 (지상 언덕)',
+      name: '쿵쿵 공룡 사막',
       emoji: '🏜️',
       range: [11, 20],
       groundTop: '#ffd166',
@@ -32,7 +32,7 @@ const StageSystem = (() => {
     },
     {
       id: 3,
-      name: '뭉게 구름 상공 (20~40층 하늘)',
+      name: '뭉게 구름 하늘나라',
       emoji: '☁️',
       range: [21, 30],
       groundTop: '#caf0f8',
@@ -43,7 +43,7 @@ const StageSystem = (() => {
     },
     {
       id: 4,
-      name: '성층권 얼음 봉우리 (40~60층 대기권)',
+      name: '푸른 대기권 얼음산',
       emoji: '❄️',
       range: [31, 40],
       groundTop: '#ffffff',
@@ -54,7 +54,7 @@ const StageSystem = (() => {
     },
     {
       id: 5,
-      name: '우주 엘리베이터 기지 (60층+ 우주)',
+      name: '반짝반짝 별빛 우주',
       emoji: '🚀',
       range: [41, 50],
       groundTop: '#adb5bd',
@@ -130,19 +130,19 @@ const StageSystem = (() => {
       const baseH = 14 + Math.floor(inWorld * 1.5); // 15 ~ 29층 구름 기지
       goalFloors = baseH + 6 + (inWorld % 3);       // 22 ~ 37층 (푸른 구름·열기구·비행기 하늘!)
       terrain = buildTallSteppedBase(baseH, 'cloud');
-      tip = '☁️ 여기는 20~40층 푸른 구름 하늘이에요! 열기구와 비행기가 지나가요!';
+      tip = '☁️ 폭신폭신 구름 하늘나라예요! 열기구와 비행기가 지나가요!';
     } else if (world.id === 4) {
       // 월드 4 (31~40): 40~60층 대기권·성층권 구간! (기지 34~50층 -> 목표 42~59층)
       const baseH = 33 + Math.floor(inWorld * 1.7); // 34 ~ 50층 성층권 얼음 봉우리
       goalFloors = baseH + 7 + (inWorld % 3);       // 42 ~ 59층 (성층권 코발트 하늘 & 60층 대기권 빛띠!)
       terrain = buildTallSteppedBase(baseH, 'ice');
-      tip = '❄️ 40~60층 대기권에 들어왔어요! 하늘빛이 점점 깊어지고 있어요!';
+      tip = '❄️ 높이 올라와 대기권에 들어왔어요! 하늘빛이 점점 깊어져요!';
     } else {
       // 월드 5 (41~50): 60층 이상 깊은 우주 구간! (기지 53~67층 -> 목표 62~77층)
       const baseH = 52 + Math.floor(inWorld * 1.5); // 53 ~ 67층 우주 엘리베이터 기지
       goalFloors = baseH + 8 + Math.floor(inWorld / 4); // 61 ~ 77층 (60층 넘어 진짜 별빛 우주!)
       terrain = buildTallSteppedBase(baseH, 'pad');
-      tip = '🚀 60층 대기권을 돌파해 별·은하수·행성이 반짝이는 우주에 도착했어요!';
+      tip = '🚀 반짝이는 별과 행성이 가득한 우주에 도착했어요!';
     }
 
     STAGES.push({
@@ -175,7 +175,7 @@ const StageSystem = (() => {
         worldEmoji: '🌈',
         goalFloors: Infinity,
         terrain: [],
-        tip: '1~10층 지상 → 20~40층 하늘 → 40~60층 대기권 → 60층+ 우주까지 마음껏 쌓아보세요!'
+        tip: '🌈 우주까지 마음껏 쌓아보세요!'
       };
     }
     return STAGES[Math.min(STAGES.length, Math.max(1, stageNum)) - 1];

@@ -1346,7 +1346,7 @@
     } else if (Number.isFinite(goal)) {
       hintPill.textContent = `🏁 ${goal}층 골인 깃발까지 쌓아보세요! (이미 놓은 슬라임도 클릭하면 다시 잡을 수 있어요)`;
     } else {
-      hintPill.textContent = '1~10층 지상과 하늘 → 20~40층 하늘 → 40~60층 대기권 → 60층+ 우주까지 쌓아봐요!';
+      hintPill.textContent = '🌈 우주까지 마음껏 쌓고 [🚀 출발!]을 눌러보세요!';
     }
   }
 
