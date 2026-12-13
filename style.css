@@ -356,8 +356,13 @@ html, body {
 }
 
 .go-btn.ready-pulse {
-  animation: goPulse 0.75s infinite alternate;
-  box-shadow: 0 5px 0 #c25e00, 0 0 18px rgba(255, 166, 0, 0.75);
+  flex: 1;
+  height: 60px;
+  font-size: 22px;
+  background: linear-gradient(180deg, #ffcf33 0%, #ff7b00 100%);
+  border-color: #d95d00;
+  animation: goPulse 0.65s infinite alternate;
+  box-shadow: 0 6px 0 #b84a00, 0 0 24px rgba(255, 153, 0, 0.85);
 }
 
 @keyframes goPulse {

@@ -1,8 +1,12 @@
-// 태영이의 무지개 슬라임 계단 쌓기 - 50 스테이지 & 2D 자유 조립 엔진
+// 태영이의 무지개 슬라임 계단 쌓기 - v6
+// - 목표 층수 도달 시 새 슬라임 등장 멈춤 & [🚀 출발!] 집중 유도
+// - 이미 쌓은 이전 슬라임 다시 선택해 잡기 & 빼낼 때 위쪽 슬라임 중력 낙하 물리
+// - 20층 단위(1~20층 하늘 -> 21~40층 대기권 -> 41층+ 우주) 배경 전환
+// - 실제 동물·공룡·로봇 이동/점프/성공/실패 사운드 연동
 (() => {
   const WORLD_W = 700;
   const GROUND_H = 68;
-  const SLIME_H = 36;
+  const SLIME_H = 36; // 20층 = 720px, 40층 = 1440px, 60층 = 2160px
   const PLAY_LEFT = 30;
   const PLAY_RIGHT = 670;
   const MIN_SLIME_W = 46;
@@ -11,7 +15,7 @@
   const GRAVITY = 1650;
   const MIN_CONTACT_OVERLAP = 8;
   const MIN_LEDGE = 8;
-  const PLATFORM_MERGE_GAP = 14; // 같은 층에 나란히 놓은 슬라임끼리 걸어 건널 수 있는 간격
+  const PLATFORM_MERGE_GAP = 14;
 
   const RAINBOW_COLORS = [
     { name: '빨강', main: '#ff595e', dark: '#c92a2a', light: '#ffadb0' },
@@ -41,6 +45,7 @@
   const tiltWarning = document.getElementById('tiltWarning');
   const confirmBtn = document.getElementById('confirmBtn');
   const goClimbBtn = document.getElementById('goClimbBtn');
+  const goClimbTextEl = document.getElementById('goClimbText');
   const undoBtn = document.getElementById('undoBtn');
   const resetBtn = document.getElementById('resetBtn');
   const soundBtn = document.getElementById('soundBtn');
@@ -66,14 +71,13 @@
   const restartStageBtn = document.getElementById('restartStageBtn');
   const nextStageBtn = document.getElementById('nextStageBtn');
 
-  // 클리어 진행도 로드 (별 등급 없이 클리어한 스테이지 번호 목록만 깔끔하게 저장)
+  // 클리어 저장 데이터 로드
   const clearedSet = new Set();
   try {
     const savedJson = localStorage.getItem('ty_slime_cleared_stages');
     if (savedJson) {
       JSON.parse(savedJson).forEach((n) => clearedSet.add(Number(n)));
     }
-    // 이전 버전 진행도 호환
     const legacy = Number(localStorage.getItem('rainbow_slime_cleared_stage') || 0);
     for (let i = 1; i <= legacy; i++) clearedSet.add(i);
   } catch (_) {}
@@ -97,26 +101,23 @@
   }
 
   // 게임 상태
-  let currentStage = 1; // 1..50 스테이지, 0 = 자유 놀이터
+  let currentStage = 1;
   let stageConfig = StageSystem.getStage(1);
   let selectedColorIdx = 0;
   let selectedCharId = 'dog';
   let phase = 'STACKING'; // 'STACKING' | 'CLIMBING' | 'COLLAPSING' | 'DONE'
 
-  // 지형 블록(고정) 및 플레이어가 놓은 슬라임 블록 배열 (개수 제한 없음!)
   let terrainBlocks = [];
   let slimeBlocks = [];
   let nextBlockUid = 1;
+  let nextOrderNum = 1;
   let activeSlime = null;
+  let goalAlertPlayed = false;
+  let waitCharHopTimer = 0;
+  let cascadeLandSoundCooldown = 0;
 
-  // 물리/기울기/붕괴 상태
-  let currentTilt = 0;
-  let targetTilt = 0;
-  let unstableClusterIds = new Set();
-  let tiltPivotX = 350;
-  let tiltPivotY = 0;
+  // 물리/붕괴 상태
   let warningLevel = 0;
-
   let collapseAngle = 0;
   let collapseVel = 0;
   let collapseClusterIds = new Set();
@@ -139,20 +140,20 @@
   let climber = null;
   let paradeFriends = [];
 
-  // 이펙트 & 우주 배경 요소들
+  // 이펙트 & 20층 단위(0~720 하늘, 720~1440 대기권, 1440+ 우주) 우주 배경 요소들
   let coins = [];
   let confetti = [];
   const spaceStars = [];
   const shootingStars = [];
-  let nextMeteorTimer = 2.2;
+  let nextMeteorTimer = 2.0;
 
-  // 성층권 상부(고도 290+)부터 깊은 우주(고도 1400+)까지 별 분포 생성
-  for (let i = 0; i < 110; i++) {
-    const isCrossStar = i % 4 === 0;
+  // 대기권 상부(33층 = 고도 1188px)부터 깊은 우주(95층 = 고도 3420px)까지 별 165개 배치
+  for (let i = 0; i < 165; i++) {
+    const isCrossStar = i % 3 === 0;
     spaceStars.push({
-      x: 18 + Math.random() * (WORLD_W - 36),
-      y: 290 + Math.random() * 1250,
-      r: isCrossStar ? (2.2 + Math.random() * 2.6) : (1.0 + Math.random() * 1.9),
+      x: 16 + Math.random() * (WORLD_W - 32),
+      y: 1180 + Math.random() * 2400,
+      r: isCrossStar ? (2.4 + Math.random() * 2.8) : (1.1 + Math.random() * 2.0),
       isCross: isCrossStar,
       phase: Math.random() * Math.PI * 2,
       speed: 2.0 + Math.random() * 3.0,
@@ -200,6 +201,34 @@
     }
   }
 
+  function getTerrainMaxFloor() {
+    let maxT = 0;
+    for (const t of terrainBlocks) {
+      if (t.topY > maxT) maxT = t.topY;
+    }
+    return Math.round(maxT / SLIME_H);
+  }
+
+  function getPlayerMaxFloor() {
+    let maxS = 0;
+    for (const b of slimeBlocks) {
+      if (!b.isFalling && b.topY > maxS) maxS = b.topY;
+    }
+    return Math.round(maxS / SLIME_H);
+  }
+
+  function getCurrentMaxFloor() {
+    const pMax = getPlayerMaxFloor();
+    if (pMax > 0) return Math.max(pMax, getTerrainMaxFloor());
+    return getTerrainMaxFloor();
+  }
+
+  // 플레이어가 직접 놓은 슬라임이 스테이지 목표 높이에 도달했는지 확인
+  function hasReachedStageGoal() {
+    if (!Number.isFinite(stageConfig.goalFloors)) return false;
+    return getPlayerMaxFloor() >= stageConfig.goalFloors;
+  }
+
   function startStage(stageNum) {
     currentStage = stageNum;
     stageConfig = StageSystem.getStage(stageNum);
@@ -210,22 +239,26 @@
     }));
     slimeBlocks = [];
     nextBlockUid = 1;
+    nextOrderNum = 1;
     coins = [];
     confetti = [];
     paradeFriends = [];
     climber = null;
     lastCollapseUndoable = false;
+    goalAlertPlayed = false;
+    waitCharHopTimer = 0;
 
-    currentTilt = 0;
-    targetTilt = 0;
-    unstableClusterIds = new Set();
     collapseClusterIds = new Set();
     warningLevel = 0;
     collapseAngle = 0;
     collapseVel = 0;
-    cameraY = 0;
-    targetCameraY = 0;
     phase = 'STACKING';
+
+    // 지형 기지가 높은 스테이지(후반 월드)는 시작 카메라를 기지 상단에 바로 맞춤
+    const baseTopY = getTerrainMaxFloor() * SLIME_H;
+    const visibleWorldH = viewH / renderScale - GROUND_H;
+    cameraY = Math.max(0, baseTopY + SLIME_H * 2 - visibleWorldH * 0.56);
+    targetCameraY = cameraY;
 
     resultModal.classList.add('hidden');
     stageMapModal.classList.add('hidden');
@@ -237,29 +270,27 @@
     updateHUD();
   }
 
-  // 현재 쌓인 구조물(지형 + 슬라임)의 최고 층수 계산
-  function getCurrentMaxFloor() {
-    let maxTop = 0;
-    for (const b of slimeBlocks) {
-      if (b.topY > maxTop) maxTop = b.topY;
-    }
-    if (slimeBlocks.length > 0) {
-      for (const t of terrainBlocks) {
-        if (t.topY > maxTop) maxTop = t.topY;
-      }
-    }
-    return Math.round(maxTop / SLIME_H);
-  }
-
   function getAllPlacedBlocks() {
     return [...terrainBlocks, ...slimeBlocks];
   }
 
-  // 2D 충돌 없는 착지 높이 계산: [left, right] 구간에서 currentY 아래 가장 높은 블록 위(없으면 바닥 0)에 안착
-  function findLandingY(left, right, currentY = Infinity) {
-    const all = getAllPlacedBlocks();
-    let surfaceY = 0;
+  // 2D 착지 높이 계산 (excludeUid를 지정하면 자기 자신 제외, includeActive가 true면 현재 손에 든 activeSlime도 장애물로 고려)
+  function findLandingY(left, right, currentY = Infinity, excludeUid = null, includeActive = false) {
+    const all = [];
+    for (const t of terrainBlocks) all.push(t);
+    for (const s of slimeBlocks) {
+      if (s.uid !== excludeUid) all.push(s);
+    }
+    if (includeActive && activeSlime) {
+      all.push({
+        left: activeSlime.left,
+        right: activeSlime.right,
+        bottomY: activeSlime.y,
+        topY: activeSlime.y + SLIME_H
+      });
+    }
 
+    let surfaceY = 0;
     for (const b of all) {
       const overlap = Math.min(right, b.right) - Math.max(left, b.left);
       if (overlap >= MIN_CONTACT_OVERLAP && b.topY <= currentY + SLIME_H * 0.48) {
@@ -269,9 +300,8 @@
       }
     }
 
-    // 혹시 다른 기존 블록과 몸통이 겹치면 겹치지 않는 위쪽 표면까지 자연스럽게 올림
     let guard = 0;
-    while (guard++ < 40) {
+    while (guard++ < 45) {
       let bumped = false;
       for (const b of all) {
         const overlap = Math.min(right, b.right) - Math.max(left, b.left);
@@ -302,12 +332,29 @@
     return { left: l, right: r };
   }
 
-  // 새 슬라임 등장: 착지면보다 2층 높이 위에서 중력으로 툭 떨어지며 등장!
+  // 새 슬라임 등장 (단, 스테이지 목표 높이에 이미 도달했다면 새 슬라임을 자동 생성하지 않고 [🚀 출발!]로 유도!)
   function spawnNextActiveSlime(customWidth = null, customCenter = null, customRestY = null, skipDrop = false) {
+    if (hasReachedStageGoal()) {
+      activeSlime = null;
+      if (!goalAlertPlayed) {
+        goalAlertPlayed = true;
+        waitCharHopTimer = 1.2;
+        SoundFX.playGoalReady();
+        SoundFX.playCharJump(selectedCharId);
+      }
+      return;
+    }
+    goalAlertPlayed = false;
+
     const lastSlime = slimeBlocks.length > 0 ? slimeBlocks[slimeBlocks.length - 1] : null;
-    const defaultW = lastSlime
-      ? clamp(lastSlime.right - lastSlime.left, 90, 260)
-      : DEFAULT_FIRST_W;
+    const topTerrain = terrainBlocks.length > 0 ? terrainBlocks[terrainBlocks.length - 1] : null;
+
+    let defaultW = DEFAULT_FIRST_W;
+    if (lastSlime) {
+      defaultW = clamp(lastSlime.right - lastSlime.left, 86, 250);
+    } else if (topTerrain) {
+      defaultW = clamp((topTerrain.right - topTerrain.left) - 26, 86, 230);
+    }
     const width = clamp(customWidth !== null ? customWidth : defaultW, MIN_SLIME_W, MAX_SLIME_W);
 
     let center = WORLD_W / 2;
@@ -315,6 +362,8 @@
       center = customCenter;
     } else if (lastSlime) {
       center = (lastSlime.left + lastSlime.right) / 2;
+    } else if (topTerrain) {
+      center = (topTerrain.left + topTerrain.right) / 2;
     }
 
     const clamped = clampHorizontalBounds(center - width / 2, center + width / 2);
@@ -332,15 +381,18 @@
       hasBounced: false,
       playSoundOnLand: !skipDrop,
       colorIdx: selectedColorIdx,
+      orderNum: nextOrderNum,
+      isRegrabbed: false,
       pulse: 1,
       squish: 0,
       squishVel: 0
     };
   }
 
-  // ---------------- 2D 다중 블록 접지면 물리 (정확한 수직 접촉 하중 전달 & 평평한 바닥 0도 유지) ----------------
+  // ---------------- 2D 다중 블록 접지면 물리 (수직 접촉 하중 전달 & 평평한 바닥 0도 유지) ----------------
   function evaluate2DStability(slimes, terrains) {
-    if (slimes.length === 0) {
+    const settledSlimes = slimes.filter((s) => !s.isFalling);
+    if (settledSlimes.length === 0) {
       return {
         collapsed: false,
         clusterIds: new Set(),
@@ -350,10 +402,8 @@
       };
     }
 
-    const allBlocks = [...terrains, ...slimes];
-
-    // 위에서 아래로 실제 접촉면(Contact Patch) 내부 수직 압축 하중만 전달
-    const sortedSlimes = [...slimes].sort((a, b) => b.bottomY - a.bottomY);
+    const allBlocks = [...terrains, ...settledSlimes];
+    const sortedSlimes = [...settledSlimes].sort((a, b) => b.bottomY - a.bottomY);
     const accMass = new Map();
     const accWeightedX = new Map();
     const soleClusterMap = new Map();
@@ -367,7 +417,6 @@
     }
 
     for (const s of sortedSlimes) {
-      // 평평한 지면(bottomY === 0)에 놓인 블록은 바닥이 100% 받쳐주므로 절대 기울지 않음
       if (s.bottomY <= 1) continue;
 
       const supports = [];
@@ -397,7 +446,6 @@
         };
       }
 
-      // s 아래의 전체 유효 받침 구간 [spanLeft, spanRight]
       let spanLeft = Infinity;
       let spanRight = -Infinity;
       for (const sup of supports) {
@@ -405,7 +453,6 @@
         if (sup.cR > spanRight) spanRight = sup.cR;
       }
 
-      // s 자체가 실제 받침 모서리 밖 허공으로 돌출되어 있고, 합산 작용점(comX)이 그 모서리 밖으로 벗어났을 때만 붕괴!
       const collapseGrace = 4;
       if (s.right > spanRight + 1 && comX > spanRight + collapseGrace) {
         return {
@@ -426,7 +473,6 @@
         };
       }
 
-      // 아래 받침 블록들로 수직 하중 전달: 하중 작용점은 반드시 각 받침 블록과 맞닿은 접지면 [cL, cR] 내부에만 작용함!
       if (supports.length === 1) {
         const sup = supports[0];
         if (!sup.block.isTerrain && accMass.has(sup.block.uid)) {
@@ -437,7 +483,6 @@
           myCluster.forEach((id) => parentCluster.add(id));
         }
       } else if (supports.length === 2) {
-        // 양쪽 두 받침대(다리 구조): 지렛대 원리로 수직 반력 배분, 작용점은 각 접지면 내부 [cL, cR]
         supports.sort((a, b) => (a.cL + a.cR) - (b.cL + b.cR));
         const supL = supports[0];
         const supR = supports[1];
@@ -482,18 +527,23 @@
     };
   }
 
-  // ---------------- 슬라임 놓기 확정 (어디든 자유 배치, 개수 무제한!) ----------------
+  // ---------------- 슬라임 놓기 확정 ----------------
   function confirmActiveSlime() {
     if (phase !== 'STACKING' || !activeSlime) return;
     SoundFX.ensureContext();
 
     const landingY = findLandingY(activeSlime.left, activeSlime.right, activeSlime.y);
+    const assignedOrder = activeSlime.isRegrabbed ? activeSlime.orderNum : nextOrderNum++;
+
     const newBlock = {
       uid: `S_${nextBlockUid++}`,
+      orderNum: assignedOrder,
       left: activeSlime.left,
       right: activeSlime.right,
       bottomY: landingY,
       topY: landingY + SLIME_H,
+      vy: 0,
+      isFalling: false,
       colorIdx: activeSlime.colorIdx,
       squish: -0.26,
       squishVel: 0,
@@ -505,9 +555,6 @@
     SoundFX.playSlimeConfirm();
 
     const stability = evaluate2DStability(slimeBlocks, terrainBlocks);
-    currentTilt = 0;
-    targetTilt = 0;
-    unstableClusterIds = new Set();
     warningLevel = stability.collapsed ? 2 : 0;
 
     if (stability.collapsed) {
@@ -517,6 +564,7 @@
 
     const nextColor = (selectedColorIdx + 1) % RAINBOW_COLORS.length;
     selectColor(nextColor, false);
+    // 목표 층수 이상 도달하면 spawnNextActiveSlime 내부에서 새 슬라임 생성을 멈추고 [🚀 출발!] 유도!
     spawnNextActiveSlime();
     updateHintText();
     updateHUD();
@@ -528,12 +576,13 @@
     collapseClusterIds = stability.clusterIds;
     collapsePivotX = stability.pivotX;
     collapsePivotY = stability.pivotY;
-    collapseAngle = currentTilt;
-    collapseVel = collapseDir * 0.55;
+    collapseAngle = 0;
+    collapseVel = collapseDir * 0.65;
     lastCollapseUndoable = true;
     tiltWarning.classList.add('hidden');
     hintPill.textContent = '앗! 허공으로 너무 많이 삐져나와서 슬라임이 떨어졌어요!';
     SoundFX.playCollapse();
+    SoundFX.playCharFail(selectedCharId);
     updateHUD();
 
     setTimeout(() => {
@@ -546,8 +595,62 @@
     }, 1050);
   }
 
+  // ---------------- 이미 놓인 슬라임들 중력 낙하 처리 (중간 슬라임을 빼냈을 때 위 슬라임들이 아래로 툭 떨어짐!) ----------------
+  function updatePlacedSlimesGravity(dt) {
+    if (slimeBlocks.length === 0) return;
+
+    let anyMoved = false;
+    // 아래층부터 순서대로 지지면 확인
+    const bottomUp = [...slimeBlocks].sort((a, b) => a.bottomY - b.bottomY);
+    for (const sb of bottomUp) {
+      // 아직 자리에서 빼내지 않은(pulledOut === false) 상태일 때만 activeSlime이 받침 역할을 유지하고, 조금이라도 끌어서 빼내면 즉시 위 슬라임이 아래로 낙하!
+      const activeIsUnder = Boolean(
+        activeSlime &&
+        !activeSlime.pulledOut &&
+        activeSlime.y + SLIME_H <= sb.bottomY + 6 &&
+        sb.bottomY - (activeSlime.y + SLIME_H) < SLIME_H * 0.55
+      );
+      const targetY = findLandingY(sb.left, sb.right, sb.bottomY, sb.uid, activeIsUnder);
+
+      if (sb.bottomY > targetY + 0.5) {
+        anyMoved = true;
+        sb.isFalling = true;
+        sb.vy = (sb.vy || 0) - GRAVITY * dt;
+        sb.bottomY += sb.vy * dt;
+        if (sb.bottomY <= targetY) {
+          sb.bottomY = targetY;
+          sb.vy = 0;
+          sb.isFalling = false;
+          sb.squish = -0.22;
+          if (cascadeLandSoundCooldown <= 0) {
+            SoundFX.playSlimeDrop(0.7);
+            cascadeLandSoundCooldown = 0.08;
+          }
+        }
+        sb.topY = sb.bottomY + SLIME_H;
+      } else {
+        if (Math.abs(sb.bottomY - targetY) > 0.01 || sb.isFalling) anyMoved = true;
+        sb.bottomY = targetY;
+        sb.topY = targetY + SLIME_H;
+        sb.vy = 0;
+        sb.isFalling = false;
+      }
+    }
+
+    if (anyMoved) {
+      updateHUD();
+    }
+
+    // 위 슬라임들이 떨어져서 최고 높이가 목표 아래로 내려갔고 현재 손에 든 슬라임도 없다면 새 슬라임 다시 공급
+    if (phase === 'STACKING' && !activeSlime && !hasReachedStageGoal()) {
+      goalAlertPlayed = false;
+      spawnNextActiveSlime();
+      updateHintText();
+      updateHUD();
+    }
+  }
+
   // ---------------- 2D 다중 플랫폼 캐릭터 등반 엔진 ----------------
-  // 같은 층 높이에 인접하게 놓인 블록들을 하나의 걸어 다닐 수 있는 발판(Platform)으로 병합
   function buildPlatformsGraph() {
     const all = getAllPlacedBlocks();
     let maxLevel = 0;
@@ -557,7 +660,6 @@
     }
 
     const byLevel = [];
-    // Level 0 = 바닥
     byLevel[0] = [{
       id: 'P_0_0',
       level: 0,
@@ -597,7 +699,6 @@
       }));
     }
 
-    // 위에서 아래로 역방향 도달 가능 최고 층수(bestReach) 계산 -> 갈림길에서 더 높이 올라갈 수 있는 계단을 똑똑하게 선택!
     for (let lv = maxLevel - 1; lv >= 0; lv--) {
       for (const p of byLevel[lv]) {
         let best = p.level;
@@ -613,22 +714,17 @@
     return { byLevel, maxLevel };
   }
 
-  // 플랫폼 P(층 L)에서 플랫폼 Q(층 L+1)로 해당 면(side: 'left'|'right')에서 오를 수 있는지 판정
   function canClimbPlatformSide(P, Q, side, byLevel) {
-    // 가로로 점프해 닿을 수 있는 범위인지 확인
     if (Q.left > P.right + 12 || Q.right < P.left - 12) return false;
-
     const upperPlatforms = byLevel[Q.level + 1] || [];
+    const goalLv = stageConfig.goalFloors;
 
     if (side === 'left') {
-      // 1) 아랫단(P)의 왼쪽에 딛고 뛸 단차(발판)가 있어야 함
       if (P.level === 0) {
         if (Q.left < PLAY_LEFT - 4) return false;
       } else {
         if ((Q.left - P.left) < MIN_LEDGE) return false;
       }
-      // 2) Q 위에 바로 L+2 벽이 왼쪽 끝까지 덮고 있어서 착지 공간조차 없는지 체크 (바닥->1층 수직벽 우회용, 단 Q가 목표 층 이상이면 통과)
-      const goalLv = stageConfig.goalFloors;
       if (P.level === 0 && Q.level < goalLv) {
         for (const r of upperPlatforms) {
           if (r.left <= Q.left + MIN_LEDGE - 1 && r.right >= Q.left + MIN_LEDGE) {
@@ -643,7 +739,6 @@
       } else {
         if ((P.right - Q.right) < MIN_LEDGE) return false;
       }
-      const goalLv = stageConfig.goalFloors;
       if (P.level === 0 && Q.level < goalLv) {
         for (const r of upperPlatforms) {
           if (r.right >= Q.right - MIN_LEDGE + 1 && r.left <= Q.right - MIN_LEDGE) {
@@ -659,34 +754,70 @@
     return side === 'left' ? 1 : -1;
   }
 
+  // 대기 중인 캐릭터 위치 계산 (후반 고지대 스테이지에서는 기지 상단 발판에서 대기!)
+  function getWaitingCharacterPos() {
+    const tMax = getTerrainMaxFloor();
+    if (tMax >= 5 && terrainBlocks.length > 0) {
+      const campLv = Math.max(1, tMax - 1);
+      const campBlock = terrainBlocks.find((b) => Math.round(b.topY / SLIME_H) === campLv) || terrainBlocks[terrainBlocks.length - 1];
+      return {
+        x: campBlock.left + 14,
+        y: campBlock.topY,
+        campLevel: Math.round(campBlock.topY / SLIME_H)
+      };
+    }
+    const firstBlock = slimeBlocks[0] || terrainBlocks[0];
+    return {
+      x: firstBlock ? clamp(firstBlock.left - 30, 20, 140) : 95,
+      y: 0,
+      campLevel: 0
+    };
+  }
+
   function startClimbing() {
+    // 혹시 손에 잡은 채 아직 확정 안 한 슬라임이 있으면 제자리에 안착 후 출발!
+    if (activeSlime) {
+      confirmActiveSlime();
+      if (phase === 'COLLAPSING') return;
+    }
     if (slimeBlocks.length === 0 && terrainBlocks.length === 0) return;
+
     phase = 'CLIMBING';
     activeSlime = null;
     tiltWarning.classList.add('hidden');
     updateHUD();
 
     const graph = buildPlatformsGraph();
-    const lv1 = graph.byLevel[1] || [];
-    const firstLeft = lv1.length > 0 ? lv1[0].left : 240;
-    const startX = Math.max(16, firstLeft - 34);
+    const waitPos = getWaitingCharacterPos();
+    let startPlat = graph.byLevel[0][0];
+
+    if (waitPos.campLevel > 0 && graph.byLevel[waitPos.campLevel] && graph.byLevel[waitPos.campLevel][0]) {
+      startPlat = graph.byLevel[waitPos.campLevel][0];
+    }
+
+    const nextLv = graph.byLevel[startPlat.level + 1] || [];
+    const firstLeft = nextLv.length > 0 ? nextLv[0].left : 240;
+    const startX = startPlat.level === 0 ? Math.max(16, firstLeft - 34) : startPlat.left + 12;
+    const firstGoalX = startPlat.level === 0
+      ? Math.max(16, firstLeft - 14)
+      : clamp(firstLeft - 10, startPlat.left + 5, startPlat.right - 5);
 
     climber = {
       charId: selectedCharId,
       graph,
-      currentPlatform: graph.byLevel[0][0],
+      currentPlatform: startPlat,
       x: startX,
-      y: 0,
+      y: startPlat.topY,
       dir: 1,
       side: 'left',
       triedOpposite: false,
       action: 'APPROACH_FIRST',
       timer: 0,
-      firstGoalX: Math.max(16, firstLeft - 14),
+      firstGoalX,
       jumpStartX: startX,
-      jumpStartY: 0,
+      jumpStartY: startPlat.topY,
       jumpEndX: firstLeft + 14,
-      jumpEndY: SLIME_H,
+      jumpEndY: (startPlat.level + 1) * SLIME_H,
       jumpProgress: 0,
       nextPlatform: null,
       targetX: startX,
@@ -713,7 +844,7 @@
     if (!climber) return;
     climber.stepSoundTimer = (climber.stepSoundTimer || 0) - dt;
     if (climber.stepSoundTimer <= 0) {
-      climber.stepSoundTimer = 0.17;
+      climber.stepSoundTimer = 0.24;
       SoundFX.playCharStep(climber.charId);
     }
   }
@@ -745,7 +876,7 @@
 
       case 'JUMP': {
         climber.mood = 'jump';
-        climber.jumpProgress += dt / 0.34;
+        climber.jumpProgress += dt / 0.33;
         const p = Math.min(1, climber.jumpProgress);
         climber.x = lerp(climber.jumpStartX, climber.jumpEndX, p);
         const arc = Math.sin(p * Math.PI) * 26;
@@ -757,7 +888,6 @@
           climber.currentPlatform = climber.nextPlatform;
           climber.stepsClimbed++;
 
-          // 착지한 위치의 슬라임 출렁임 + 코인 먹는 소리 ("띠링!")
           for (const sb of slimeBlocks) {
             if (
               Math.abs(sb.topY - climber.y) < 3 &&
@@ -767,7 +897,7 @@
               sb.squish = -0.22;
             }
           }
-          SoundFX.playCoin(climber.currentPlatform.level - 1);
+          SoundFX.playCoin(climber.stepsClimbed - 1);
           spawnCoinEffect(climber.x, climber.y + 34, climber.currentPlatform.level);
 
           climber.triedOpposite = false;
@@ -786,7 +916,6 @@
 
         const currP = climber.currentPlatform;
 
-        // 목표 높이(결승선) 도달 성공!!
         if (currP.level >= goalFloors) {
           climber.targetX = (currP.left + currP.right) / 2;
           climber.action = 'WALK_TO_TOP_CENTER';
@@ -797,7 +926,6 @@
         const bestSame = pickBestNextPlatform(currP, climber.side, climber.graph.byLevel);
         const bestOpp = pickBestNextPlatform(currP, oppSide, climber.graph.byLevel);
 
-        // 현재 면에서 오를 수 있고, (반대편만 결승선에 닿는 막다른 함정이 아닌 경우) 현재 면으로 등반!
         const sameIsGood = bestSame && (
           bestSame.bestReach >= goalFloors ||
           !bestOpp ||
@@ -826,7 +954,6 @@
           climber.nextPlatform = Q;
           climber.action = 'WALK_TO_TAKEOFF';
         } else if (!climber.triedOpposite) {
-          // 왼쪽면(현재 면)에서 못 오르면 '!'를 띄우고 반대편(오른쪽)으로 이동!
           climber.triedOpposite = true;
           climber.bubble = '!';
           climber.action = 'TURN_PAUSE';
@@ -835,14 +962,14 @@
           const oppName = climber.side === 'left' ? '오른쪽(반대편)' : '왼쪽(반대편)';
           hintPill.textContent = `❗ 이쪽은 못 올라가네요! ${oppName}으로 가서 확인해 볼게요!`;
         } else {
-          // 반대편 끝으로 가서 돌아보며 체크했는데도 더 올라갈 길이 없음 -> '?' 표시 후 안내!
           climber.bubble = '?';
           climber.mood = 'confused';
           climber.dir = inwardDirForSide(climber.side);
           climber.action = 'BLOCKED_END';
-          climber.timer = 1.1;
+          climber.timer = 1.25;
           SoundFX.playBlocked();
-          hintPill.textContent = '❓ 더 올라갈 계단이 없어요! 슬라임을 이어서 더 놓아볼까요?';
+          SoundFX.playCharFail(climber.charId);
+          hintPill.textContent = '❓ 못 올라갔어요! 이미 놓은 슬라임을 클릭해 옮기거나 이어서 더 놓아봐요!';
         }
         break;
       }
@@ -890,7 +1017,6 @@
         const diff = climber.targetX - climber.x;
         if (Math.abs(diff) <= walkSpeed * dt) {
           climber.x = climber.targetX;
-          // 반대편 도착! 계단 쪽(오른쪽 끝이면 왼쪽 dir = -1)으로 휙 돌아보며 오를 수 있는지 확인·체크!
           climber.dir = inwardDirForSide(climber.side);
           climber.mood = 'idle';
           climber.bubble = '👀';
@@ -927,7 +1053,7 @@
           climber.mood = 'happy';
           climber.bubble = '';
           climber.action = 'CELEBRATE';
-          climber.timer = 1.35;
+          climber.timer = 1.5;
           onClimbSuccess();
         } else {
           climber.dir = diff >= 0 ? 1 : -1;
@@ -979,8 +1105,10 @@
 
   function onClimbSuccess() {
     SoundFX.playFanfare();
+    SoundFX.playCharWin(climber.charId);
+
     const reachedLv = climber.currentPlatform.level;
-    hintPill.textContent = `🎊 야호!! ${reachedLv}층 꼭대기 도착 성공!!`;
+    hintPill.textContent = `🎊 야호!! ${reachedLv}층 골인 도착 성공!!`;
 
     for (let i = 0; i < 65; i++) {
       const c = RAINBOW_COLORS[i % RAINBOW_COLORS.length].main;
@@ -1011,16 +1139,16 @@
     }
     climber.newlyUnlocked = newlyUnlocked;
 
-    // 10단위 월드 보스 스테이지(10, 20, 30, 40, 50) 클리어 시 친구들 축하 등장!
     if (currentStage > 0 && currentStage % 10 === 0) {
       const highest = getHighestClearedStage();
       const unlockedChars = CharacterSystem.getCharacters().filter(
         (c) => c.unlockStage <= highest && c.id !== selectedCharId
       );
-      paradeFriends = unlockedChars.slice(0, 5).map((ch, idx) => ({
+      const baseY = climber.currentPlatform.topY;
+      paradeFriends = unlockedChars.slice(0, 4).map((ch, idx) => ({
         charId: ch.id,
-        x: 110 + idx * 115,
-        y: 0,
+        x: clamp(climber.x - 90 + idx * 60, 40, WORLD_W - 40),
+        y: Math.max(0, baseY - (idx + 1) * SLIME_H),
         dir: idx % 2 === 0 ? 1 : -1
       }));
     }
@@ -1043,7 +1171,7 @@
       resultTitle.textContent = currentStage > 0
         ? `STAGE ${currentStage} 클리어!!`
         : '우와! 꼭대기 도착!!';
-      resultDesc.textContent = `슬라임 ${slimeBlocks.length}개로 멋진 계단을 만들어 올라갔어요!`;
+      resultDesc.textContent = `슬라임 ${slimeBlocks.length}개로 멋진 계단을 만들어 골인했어요!`;
 
       if (opts.unlocked) {
         unlockBox.classList.remove('hidden');
@@ -1069,19 +1197,18 @@
       resultEmoji.textContent = '🐾';
       if (opts.reachedLv < opts.goalFloors && getCurrentMaxFloor() < opts.goalFloors) {
         resultTitle.textContent = '조금만 더 높이 쌓아볼까요?';
-        resultDesc.textContent = `${opts.reachedLv}층까지 잘 올라갔어요! 목표인 ${opts.goalFloors}층 결승선까지 슬라임을 더 쌓아보세요!`;
+        resultDesc.textContent = `${opts.reachedLv}층까지 잘 올라갔어요! ${opts.goalFloors}층 골인 깃발까지 슬라임을 더 쌓아보세요!`;
       } else {
         resultTitle.textContent = '앗! 중간에 길이 막혔어요!';
-        resultDesc.textContent = `${opts.reachedLv}층에서 더 올라갈 계단 턱이 없어요. 옆에 보조 슬라임 계단을 놓거나 ↩️ 버튼으로 고쳐보세요!`;
+        resultDesc.textContent = `이미 놓은 슬라임을 마우스·손가락으로 클릭하면 다시 잡아서 계단 턱이 생기게 옮길 수 있어요!`;
       }
       fixRetryBtn.classList.remove('hidden');
-      fixRetryBtn.textContent = '🔧 이어서 더 쌓기';
+      fixRetryBtn.textContent = '🔧 슬라임 고쳐서 다시 출발';
     }
 
     resultModal.classList.remove('hidden');
   }
 
-  // 기존에 쌓은 탑을 날리지 않고 그대로 이어서 보조 계단을 더 놓거나 수정할 수 있게 복귀!
   function continueBuilding() {
     resultModal.classList.add('hidden');
     const wasCollapse = phase === 'COLLAPSING' || lastCollapseUndoable;
@@ -1096,16 +1223,26 @@
       restored = slimeBlocks.pop();
     }
     lastCollapseUndoable = false;
-
-    currentTilt = 0;
-    targetTilt = 0;
-    unstableClusterIds = new Set();
     warningLevel = 0;
 
     phase = 'STACKING';
     if (restored) {
       selectColor(restored.colorIdx, false);
-      spawnNextActiveSlime(restored.right - restored.left, (restored.left + restored.right) / 2);
+      activeSlime = {
+        left: restored.left,
+        right: restored.right,
+        y: restored.bottomY + SLIME_H * 1.5,
+        vy: 0,
+        isFalling: true,
+        hasBounced: false,
+        playSoundOnLand: true,
+        colorIdx: restored.colorIdx,
+        orderNum: restored.orderNum,
+        isRegrabbed: true,
+        pulse: 1,
+        squish: 0,
+        squishVel: 0
+      };
     } else {
       spawnNextActiveSlime();
     }
@@ -1119,8 +1256,23 @@
     if (phase !== 'STACKING' || slimeBlocks.length === 0) return;
     SoundFX.ensureContext();
     const popped = slimeBlocks.pop();
+    goalAlertPlayed = false;
     selectColor(popped.colorIdx, false);
-    spawnNextActiveSlime(popped.right - popped.left, (popped.left + popped.right) / 2);
+    activeSlime = {
+      left: popped.left,
+      right: popped.right,
+      y: popped.bottomY,
+      vy: 0,
+      isFalling: false,
+      hasBounced: false,
+      playSoundOnLand: false,
+      colorIdx: popped.colorIdx,
+      orderNum: popped.orderNum,
+      isRegrabbed: true,
+      pulse: 1,
+      squish: -0.14,
+      squishVel: 0
+    };
     SoundFX.playUndo();
     updateHintText();
     updateHUD();
@@ -1137,13 +1289,23 @@
     targetHeightEl.textContent = Number.isFinite(goal) ? String(goal) : '∞';
     usedSlimeCountEl.textContent = String(slimeBlocks.length);
 
-    const reachedGoalHeight = Number.isFinite(goal) && maxLv >= goal && slimeBlocks.length > 0;
-    counterBadgeEl.classList.toggle('goal-reached', reachedGoalHeight);
+    const reachedGoal = hasReachedStageGoal();
+    counterBadgeEl.classList.toggle('goal-reached', reachedGoal);
 
     const isStacking = phase === 'STACKING';
-    confirmBtn.disabled = !isStacking || !activeSlime;
-    goClimbBtn.disabled = !isStacking || slimeBlocks.length === 0;
-    goClimbBtn.classList.toggle('ready-pulse', isStacking && reachedGoalHeight);
+
+    // 목표 높이에 도달해 새 슬라임이 더 이상 없으면 [슬라임 놓기] 버튼을 숨기고 [🚀 출발!] 버튼만 큼직하게 강조! (슬라임 더 쓰기 버튼 없음)
+    if (isStacking && !activeSlime && reachedGoal) {
+      confirmBtn.classList.add('hidden');
+      goClimbTextEl.textContent = '다 쌓았어요! 출발!!';
+    } else {
+      confirmBtn.classList.remove('hidden');
+      confirmBtn.disabled = !isStacking || !activeSlime;
+      goClimbTextEl.textContent = '출발!';
+    }
+
+    goClimbBtn.disabled = !isStacking || (slimeBlocks.length === 0 && !activeSlime);
+    goClimbBtn.classList.toggle('ready-pulse', isStacking && reachedGoal && !activeSlime);
     undoBtn.disabled = !isStacking || slimeBlocks.length === 0;
 
     const ch = CharacterSystem.getById(selectedCharId);
@@ -1152,19 +1314,18 @@
 
   function updateHintText() {
     if (phase !== 'STACKING') return;
-    const maxLv = getCurrentMaxFloor();
     const goal = stageConfig.goalFloors;
 
-    if (slimeBlocks.length === 0 && stageConfig.tip) {
+    if (hasReachedStageGoal() && !activeSlime) {
+      hintPill.textContent = '🎉 골인 높이에 도착! [🚀 출발!!]을 눌러요! (놓은 슬라임을 클릭해 고칠 수도 있어요)';
+    } else if (activeSlime && activeSlime.isRegrabbed) {
+      hintPill.textContent = `✋ ${activeSlime.orderNum}번 슬라임을 다시 잡았어요! 옮기거나 늘린 뒤 [✔ 슬라임 놓기]를 눌러요!`;
+    } else if (slimeBlocks.length === 0 && stageConfig.tip) {
       hintPill.textContent = stageConfig.tip;
-    } else if (Number.isFinite(goal) && maxLv >= goal) {
-      hintPill.textContent = '🏁 목표 높이에 닿았어요! 더 보강하거나 [🚀 출발!]을 눌러보세요!';
-    } else if (slimeBlocks.length === 0) {
-      hintPill.textContent = '원하는 위치에 슬라임을 자유롭게 놓고 ◀ ▶ 로 늘려보세요!';
     } else if (Number.isFinite(goal)) {
-      hintPill.textContent = `옆에 보조 계단을 놓아도 돼요! ${goal}층 결승선까지 길을 만들고 [🚀 출발!]`;
+      hintPill.textContent = `🏁 ${goal}층 골인 깃발까지 쌓아보세요! (이미 놓은 슬라임도 클릭하면 다시 잡을 수 있어요)`;
     } else {
-      hintPill.textContent = '하늘 → 대기권 → 별빛 우주까지 마음껏 쌓고 [🚀 출발!]을 눌러보세요!';
+      hintPill.textContent = '1~20층 하늘 → 21~40층 대기권 → 41층+ 우주까지 마음껏 쌓고 [🚀 출발!]';
     }
   }
 
@@ -1269,7 +1430,7 @@
     charModal.classList.remove('hidden');
   }
 
-  // ---------------- 입력 처리 (허공 X, Y 자유 이동 + 양옆 손잡이 드래그) ----------------
+  // ---------------- 입력 처리 (새 슬라임 조작 + 이미 놓은 이전 슬라임 다시 선택해 잡기!) ----------------
   function screenToWorld(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
@@ -1297,23 +1458,98 @@
     if (
       worldX >= activeSlime.left - 12 &&
       worldX <= activeSlime.right + 12 &&
-      worldY >= bottomY - 18 &&
-      worldY <= topY + 24
+      worldY >= bottomY - 12 &&
+      worldY <= topY + 18
     ) {
       return 'body';
     }
     return null;
   }
 
+  // 이미 쌓아 놓은 슬라임(1번, 2번, 3번...) 중 클릭한 위치에 있는 슬라임 찾기
+  function findPlacedSlimeIndexAt(worldX, worldY) {
+    if (phase !== 'STACKING') return -1;
+    for (let i = slimeBlocks.length - 1; i >= 0; i--) {
+      const sb = slimeBlocks[i];
+      if (
+        worldX >= sb.left - 4 &&
+        worldX <= sb.right + 4 &&
+        worldY >= sb.bottomY - 2 &&
+        worldY <= sb.topY + 2
+      ) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // 이미 놓은 슬라임을 다시 선택해 손에 잡기!
+  function regrabPlacedSlime(index, pointerId, pt) {
+    // 만약 이전에 다시 잡아둔 슬라임(isRegrabbed)을 아직 확정 안 한 상태였다면 먼저 제자리에 안전하게 내려놓아 증발 방지!
+    if (activeSlime && activeSlime.isRegrabbed) {
+      const settleY = findLandingY(activeSlime.left, activeSlime.right, activeSlime.y);
+      slimeBlocks.push({
+        uid: `S_${nextBlockUid++}`,
+        orderNum: activeSlime.orderNum,
+        left: activeSlime.left,
+        right: activeSlime.right,
+        bottomY: settleY,
+        topY: settleY + SLIME_H,
+        vy: 0,
+        isFalling: false,
+        colorIdx: activeSlime.colorIdx,
+        squish: -0.15,
+        squishVel: 0,
+        isTerrain: false
+      });
+    }
+
+    const [picked] = slimeBlocks.splice(index, 1);
+    if (!picked) return;
+
+    selectColor(picked.colorIdx, false);
+    activeSlime = {
+      left: picked.left,
+      right: picked.right,
+      y: picked.bottomY,
+      vy: 0,
+      isFalling: false,
+      hasBounced: false,
+      playSoundOnLand: false,
+      colorIdx: picked.colorIdx,
+      orderNum: picked.orderNum,
+      isRegrabbed: true,
+      pulse: 1,
+      squish: -0.14,
+      squishVel: 0
+    };
+
+    SoundFX.playColorPop(picked.colorIdx);
+    canvas.setPointerCapture(pointerId);
+    dragState = {
+      mode: 'body',
+      pointerId,
+      startWorldX: pt.x,
+      startWorldY: pt.y,
+      origLeft: activeSlime.left,
+      origRight: activeSlime.right,
+      origY: activeSlime.y
+    };
+
+    updateHintText();
+    updateHUD();
+  }
+
   function onPointerDown(e) {
-    if (phase !== 'STACKING' || !activeSlime) return;
+    if (phase !== 'STACKING') return;
     SoundFX.ensureContext();
     e.preventDefault();
 
     const pt = screenToWorld(e.clientX, e.clientY);
-    const zone = getActiveSlimeHitZone(pt.x, pt.y);
 
-    if (zone) {
+    // 1순위: 현재 조작 중인 activeSlime(양옆 손잡이 또는 몸통) 터치 여부 확인
+    const zone = getActiveSlimeHitZone(pt.x, pt.y);
+    if (zone && activeSlime) {
       canvas.setPointerCapture(e.pointerId);
       if (zone === 'body') {
         activeSlime.isFalling = false;
@@ -1328,7 +1564,26 @@
         origRight: activeSlime.right,
         origY: activeSlime.y
       };
-    } else {
+      return;
+    }
+
+    // 2순위: 이미 놓아둔 이전 슬라임(예: 2번 슬라임)을 클릭했는지 확인 -> 해당 슬라임 다시 잡기!
+    const placedIdx = findPlacedSlimeIndexAt(pt.x, pt.y);
+    if (placedIdx !== -1) {
+      regrabPlacedSlime(placedIdx, e.pointerId, pt);
+      return;
+    }
+
+    // 3순위: 대기 중인 캐릭터를 톡 건드리면 캐릭터가 반갑게 인사 소리!
+    const waitPos = getWaitingCharacterPos();
+    if (Math.abs(pt.x - waitPos.x) <= 24 && pt.y >= waitPos.y - 6 && pt.y <= waitPos.y + 46) {
+      waitCharHopTimer = 0.6;
+      SoundFX.playCharJump(selectedCharId);
+      return;
+    }
+
+    // 4순위: 빈 허공을 클릭하면 현재 activeSlime(있을 때만!)을 그 허공 위치로 이동
+    if (activeSlime) {
       const w = activeSlime.right - activeSlime.left;
       const clamped = clampHorizontalBounds(pt.x - w / 2, pt.x + w / 2);
       const newY = Math.max(0, pt.y - SLIME_H / 2);
@@ -1358,7 +1613,7 @@
       const zone = getActiveSlimeHitZone(pt.x, pt.y);
       if (zone === 'left' || zone === 'right') {
         canvas.style.cursor = 'ew-resize';
-      } else if (zone === 'body') {
+      } else if (zone === 'body' || findPlacedSlimeIndexAt(pt.x, pt.y) !== -1) {
         canvas.style.cursor = 'grab';
       } else {
         canvas.style.cursor = 'pointer';
@@ -1390,6 +1645,9 @@
       SoundFX.playStretch((activeSlime.right - activeSlime.left) / MAX_SLIME_W);
     } else if (dragState.mode === 'body') {
       canvas.style.cursor = 'grabbing';
+      if (Math.hypot(dx, dy) > 6) {
+        activeSlime.pulledOut = true;
+      }
       const clamped = clampHorizontalBounds(
         dragState.origLeft + dx,
         dragState.origRight + dx
@@ -1460,7 +1718,7 @@
 
     confirmBtn.addEventListener('click', confirmActiveSlime);
     goClimbBtn.addEventListener('click', () => {
-      if (phase === 'STACKING' && slimeBlocks.length > 0) {
+      if (phase === 'STACKING' && (slimeBlocks.length > 0 || activeSlime)) {
         SoundFX.ensureContext();
         startClimbing();
       }
@@ -1526,10 +1784,22 @@
   }
 
   function update(dt, timeSec) {
+    if (cascadeLandSoundCooldown > 0) {
+      cascadeLandSoundCooldown = Math.max(0, cascadeLandSoundCooldown - dt);
+    }
+    if (waitCharHopTimer > 0) {
+      waitCharHopTimer = Math.max(0, waitCharHopTimer - dt);
+    }
+
     for (const sb of slimeBlocks) {
       const force = -sb.squish * 140;
       sb.squishVel = (sb.squishVel + force * dt) * Math.pow(0.05, dt);
       sb.squish += sb.squishVel * dt;
+    }
+
+    // 중간 슬라임을 빼냈을 때 위쪽 슬라임들이 중력을 받아 아래로 떨어지는 물리 업데이트!
+    if (phase === 'STACKING') {
+      updatePlacedSlimesGravity(dt);
     }
 
     if (activeSlime) {
@@ -1577,7 +1847,6 @@
       }
     }
 
-    // 실시간 붕괴 위험 미리보기 (정지한 아래 슬라임들은 항상 0도 수평 유지! 실제로 놓으면 떨어질 위치일 때만 현재 슬라임에 경고 표시)
     if (phase === 'STACKING') {
       const isSettled = activeSlime &&
         (!dragState || dragState.mode !== 'body') &&
@@ -1590,17 +1859,15 @@
             right: activeSlime.right,
             bottomY: activeSlime.y,
             topY: activeSlime.y + SLIME_H,
+            isFalling: false,
             isTerrain: false
           }]
         : slimeBlocks;
 
       const stability = evaluate2DStability(evalSlimes, terrainBlocks);
-      currentTilt = 0;
-      targetTilt = 0;
-      unstableClusterIds = new Set();
-      warningLevel = stability.collapsed ? 2 : 0;
+      warningLevel = (isSettled && stability.collapsed) ? 2 : 0;
 
-      if (warningLevel >= 2 && slimeBlocks.length >= 1) {
+      if (warningLevel >= 2 && (slimeBlocks.length >= 1 || terrainBlocks.length >= 1)) {
         tiltWarning.classList.remove('hidden');
       } else {
         tiltWarning.classList.add('hidden');
@@ -1616,7 +1883,7 @@
       updateClimber(dt);
     }
 
-    // 카메라 추적
+    // 카메라 고도 추적
     const visibleWorldH = viewH / renderScale - GROUND_H;
     if (phase === 'CLIMBING' && climber) {
       targetCameraY = Math.max(0, climber.y - visibleWorldH * 0.44);
@@ -1628,12 +1895,12 @@
     }
     cameraY = lerp(cameraY, targetCameraY, Math.min(1, dt * 6.5));
 
-    // 우주 고도일 때 별똥별(유성) 생성 및 이동
-    if (cameraY > 110) {
+    // 38층 이상(우주 경계~깊은 우주, cameraY > 1100)에서 별똥별(유성) 등장!
+    if (cameraY > 1100) {
       nextMeteorTimer -= dt;
       if (nextMeteorTimer <= 0) {
-        nextMeteorTimer = 2.4 + Math.random() * 3.0;
-        const baseAlt = Math.max(410, cameraY + 230 + Math.random() * 210);
+        nextMeteorTimer = 2.2 + Math.random() * 2.8;
+        const baseAlt = Math.max(1420, cameraY + 240 + Math.random() * 220);
         shootingStars.push({
           x: 120 + Math.random() * 520,
           y: baseAlt,
@@ -1682,12 +1949,11 @@
     });
   }
 
-  // ---------------- 렌더링 (하늘 -> 대기권 -> 우주 연속 전환!) ----------------
+  // ---------------- 렌더링 (20층 단위: 1~20층 하늘 -> 21~40층 대기권 -> 41층+ 우주) ----------------
   function render(timeSec) {
     ctx.clearRect(0, 0, viewW, viewH);
 
-    // 1. 고도에 따라 끊김 없이 이어지는 [지구 하늘 -> 성층권 대기권 -> 깊은 우주] 배경
-    drawSkyAtmosphereSpace(timeSec);
+    drawSkyAtmosphereSpace();
 
     const groundScreenY = viewH - GROUND_H * renderScale + cameraY * renderScale;
 
@@ -1695,65 +1961,51 @@
     ctx.translate(offsetX, groundScreenY);
     ctx.scale(renderScale, renderScale);
 
-    // 2. 고도별 월드 오브젝트 (구름 -> 대기권 푸른 빛띠 & 관측기구 -> 우주 행성·성운·별·별똥별)
     drawAltitudeWorldScenery(timeSec);
 
-    // 3. 고정 지형 블록 그리기 (그루터기, 사막 바위, 구름 섬, 얼음 블록, 로켓 발사대)
     for (const tb of terrainBlocks) {
-      drawTerrainBlock(tb, timeSec);
+      drawTerrainBlock(tb);
     }
 
-    // 4. 플레이어가 놓은 슬라임 블록 그리기 (안정된 블록은 0도 평평하게, 돌출된 클러스터만 모서리 회전!)
-    const activeCluster = phase === 'COLLAPSING' ? collapseClusterIds : unstableClusterIds;
-    const rotAngle = phase === 'COLLAPSING' ? collapseAngle : currentTilt;
-    const pivX = phase === 'COLLAPSING' ? collapsePivotX : tiltPivotX;
-    const pivY = phase === 'COLLAPSING' ? collapsePivotY : tiltPivotY;
+    const collapsingIds = phase === 'COLLAPSING' ? collapseClusterIds : new Set();
 
     for (let i = 0; i < slimeBlocks.length; i++) {
       const sb = slimeBlocks[i];
-      if (!activeCluster.has(sb.uid) || Math.abs(rotAngle) < 0.001) {
-        drawSlimeBlock(sb, sb.bottomY, Math.round(sb.topY / SLIME_H), false, timeSec, false);
+      if (!collapsingIds.has(sb.uid)) {
+        drawSlimeBlock(sb, sb.bottomY, sb.orderNum, false, timeSec, false);
       }
     }
 
-    if (activeCluster.size > 0 && Math.abs(rotAngle) >= 0.001) {
+    if (collapsingIds.size > 0 && phase === 'COLLAPSING') {
       ctx.save();
-      ctx.translate(pivX, -pivY);
-      ctx.rotate(rotAngle);
-      ctx.translate(-pivX, pivY);
+      ctx.translate(collapsePivotX, -collapsePivotY);
+      ctx.rotate(collapseAngle);
+      ctx.translate(-collapsePivotX, collapsePivotY);
       for (let i = 0; i < slimeBlocks.length; i++) {
         const sb = slimeBlocks[i];
-        if (activeCluster.has(sb.uid)) {
-          drawSlimeBlock(
-            sb,
-            sb.bottomY,
-            Math.round(sb.topY / SLIME_H),
-            false,
-            timeSec,
-            warningLevel >= 2 || phase === 'COLLAPSING'
-          );
+        if (collapsingIds.has(sb.uid)) {
+          drawSlimeBlock(sb, sb.bottomY, sb.orderNum, false, timeSec, true);
         }
       }
       ctx.restore();
     }
 
-    // 5. 현재 조작 중인 슬라임
     if (phase === 'STACKING' && activeSlime) {
       drawDropGuideShadow();
       drawStepPawHints(timeSec);
-      const previewLevel = Math.round((findLandingY(activeSlime.left, activeSlime.right, activeSlime.y) + SLIME_H) / SLIME_H);
-      drawSlimeBlock(activeSlime, activeSlime.y, previewLevel, true, timeSec, warningLevel >= 2);
+      drawSlimeBlock(activeSlime, activeSlime.y, activeSlime.orderNum, true, timeSec, warningLevel >= 2);
       drawActiveHandles(activeSlime, timeSec);
     }
 
-    // 6. 캐릭터 그리기
     if (phase === 'STACKING') {
-      const firstBlock = slimeBlocks[0] || terrainBlocks[0];
-      const waitX = firstBlock ? clamp(firstBlock.left - 30, 20, 140) : 95;
-      CharacterSystem.drawCharacter(ctx, selectedCharId, waitX, 0, {
+      const waitPos = getWaitingCharacterPos();
+      const readyGoal = hasReachedStageGoal() && !activeSlime;
+      const excited = readyGoal || waitCharHopTimer > 0;
+      CharacterSystem.drawCharacter(ctx, selectedCharId, waitPos.x, -waitPos.y, {
         dir: 1,
         animTime: timeSec,
-        mood: 'idle'
+        mood: excited ? 'happy' : 'idle',
+        bubble: readyGoal ? '!' : ''
       });
     } else if (climber) {
       for (const fr of paradeFriends) {
@@ -1777,30 +2029,30 @@
     ctx.restore();
   }
 
-  // [1단계: 맑은 하늘] -> [2단계: 성층권 대기권] -> [3단계: 깊은 우주] 3단 연속 배경 그라데이션
+  // 20층(720px) 단위로 천천히 서서히 변하는 [1~20층 지상 하늘 -> 21~40층 대기권 -> 41~60층+ 우주]
   function drawSkyAtmosphereSpace() {
     const world = StageSystem.getWorldForStage(currentStage);
 
-    // cameraY 0 ~ 130: 낮 하늘 -> 성층권 진입
-    // cameraY 130 ~ 270: 성층권 코발트 블루 -> 열권/우주 경계
-    // cameraY 270+: 깊은 우주 밤하늘
+    // cameraY 0 ~ 560     (약 1 ~ 20층): 지상 낮 하늘 -> 높은 상공 푸른 하늘
+    // cameraY 560 ~ 1280  (약 21 ~ 40층): 대기권·성층권 진입 -> 짙은 코발트 블루 -> 열권 경계
+    // cameraY 1280 ~ 2000+(약 41 ~ 60층+): 깊은 우주 밤하늘
     let topCol, midCol, botCol;
 
-    if (cameraY <= 130) {
-      const t = clamp(cameraY / 130, 0, 1);
-      topCol = lerpColor(world.skyLowTop, '#164e87', t);
-      midCol = lerpColor(lerpColor(world.skyLowTop, world.skyLowBot, 0.5), '#3887be', t);
-      botCol = lerpColor(world.skyLowBot, '#8ecae6', t);
-    } else if (cameraY <= 270) {
-      const t = clamp((cameraY - 130) / 140, 0, 1);
-      topCol = lerpColor('#164e87', '#070b24', t);
-      midCol = lerpColor('#3887be', '#142858', t);
-      botCol = lerpColor('#8ecae6', '#2b588f', t);
+    if (cameraY <= 560) {
+      const t = clamp(cameraY / 560, 0, 1);
+      topCol = lerpColor(world.skyLowTop, '#247ba0', t);
+      midCol = lerpColor(lerpColor(world.skyLowTop, world.skyLowBot, 0.5), '#5cc8f2', t);
+      botCol = lerpColor(world.skyLowBot, '#bceaff', t);
+    } else if (cameraY <= 1280) {
+      const t = clamp((cameraY - 560) / 720, 0, 1);
+      topCol = lerpColor('#247ba0', '#0a1130', t);
+      midCol = lerpColor('#5cc8f2', '#17366e', t);
+      botCol = lerpColor('#bceaff', '#2d669f', t);
     } else {
-      const t = clamp((cameraY - 270) / 170, 0, 1);
-      topCol = lerpColor('#070b24', '#02030a', t);
-      midCol = lerpColor('#142858', '#090d26', t);
-      botCol = lerpColor('#2b588f', '#13183d', t);
+      const t = clamp((cameraY - 1280) / 680, 0, 1);
+      topCol = lerpColor('#0a1130', '#02030a', t);
+      midCol = lerpColor('#17366e', '#080c24', t);
+      botCol = lerpColor('#2d669f', '#12183f', t);
     }
 
     const grad = ctx.createLinearGradient(0, 0, 0, viewH);
@@ -1811,57 +2063,60 @@
     ctx.fillRect(0, 0, viewW, viewH);
   }
 
-  // 월드 좌표계에 고정되어 고도가 올라갈수록 차례대로 지나가는 [하늘 구름 -> 대기권 오존 빛띠 -> 우주 성운·별·행성]
   function drawAltitudeWorldScenery(timeSec) {
-    // --- A. 낮은 하늘 구름층 (고도 120 ~ 280px, 약 3~8층) ---
-    drawFluffyCloud(105 + Math.sin(timeSec * 0.4) * 14, -135, 0.92, 0.85);
-    drawFluffyCloud(560 - Math.sin(timeSec * 0.35) * 16, -185, 1.05, 0.82);
-    drawFluffyCloud(185 + Math.cos(timeSec * 0.3) * 14, -245, 0.8, 0.65);
+    // --- Zone 1: 1 ~ 20층 지상 하늘 (고도 0 ~ 720px) ---
+    drawFluffyCloud(105 + Math.sin(timeSec * 0.4) * 14, -145, 0.95, 0.86);
+    drawFluffyCloud(560 - Math.sin(timeSec * 0.35) * 16, -240, 1.08, 0.84);
+    drawFluffyCloud(170 + Math.cos(timeSec * 0.3) * 14, -370, 0.9, 0.78);
+    drawFluffyCloud(525 + Math.sin(timeSec * 0.28) * 16, -510, 0.95, 0.75);
+    drawFluffyCloud(140 - Math.cos(timeSec * 0.32) * 15, -640, 0.82, 0.68);
 
-    // --- B. 대기권 / 성층권 구간 (고도 270 ~ 390px, 약 8~11층) ---
-    // 얇은 고층 권운
+    // 13층 부근 알록달록 열기구
+    drawHotAirBalloon(565, -455 + Math.sin(timeSec * 1.4) * 8);
+
+    // --- Zone 2: 21 ~ 40층 대기권·성층권 (고도 720 ~ 1440px) ---
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(80, -295);
-    ctx.quadraticCurveTo(180, -305, 270, -292);
-    ctx.moveTo(430, -325);
-    ctx.quadraticCurveTo(530, -335, 620, -322);
+    ctx.moveTo(75, -830);
+    ctx.quadraticCurveTo(185, -844, 285, -828);
+    ctx.moveTo(415, -990);
+    ctx.quadraticCurveTo(535, -1005, 630, -988);
+    ctx.moveTo(110, -1160);
+    ctx.quadraticCurveTo(220, -1172, 320, -1158);
     ctx.stroke();
     ctx.restore();
 
-    // 성층권 기상관측 기구 (풍선) - 고도 315px
-    drawWeatherBalloon(565, -315 + Math.sin(timeSec * 1.8) * 6);
+    // 32층 부근 성층권 기상관측 기구
+    drawWeatherBalloon(565, -1150 + Math.sin(timeSec * 1.8) * 7);
 
-    // 지구의 둥근 푸른 대기권 경계 아크(오존층 빛띠, 고도 ~365px = 약 10층!)
+    // 40층(고도 1440px) 지구의 둥근 푸른 대기권/오존층 경계 빛띠 아크!
     ctx.save();
     ctx.beginPath();
-    ctx.arc(WORLD_W / 2, 920, 1285, -Math.PI * 0.65, -Math.PI * 0.35);
-    ctx.strokeStyle = 'rgba(114, 239, 221, 0.34)';
-    ctx.lineWidth = 26;
+    ctx.arc(WORLD_W / 2, -145, 1285, -Math.PI * 0.65, -Math.PI * 0.35);
+    ctx.strokeStyle = 'rgba(114, 239, 221, 0.36)';
+    ctx.lineWidth = 30;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(WORLD_W / 2, 920, 1296, -Math.PI * 0.65, -Math.PI * 0.35);
-    ctx.strokeStyle = 'rgba(72, 202, 228, 0.22)';
-    ctx.lineWidth = 14;
+    ctx.arc(WORLD_W / 2, -145, 1298, -Math.PI * 0.65, -Math.PI * 0.35);
+    ctx.strokeStyle = 'rgba(72, 202, 228, 0.24)';
+    ctx.lineWidth = 16;
     ctx.stroke();
     ctx.restore();
 
-    // --- C. 우주 구간 (고도 380px 이상, 약 11층~무한!) ---
-    // 1) 은하수 성운(Nebula) 은은한 빛구름
-    drawNebulaGlow(190, -520, 170, 'rgba(155, 93, 229, 0.22)');
-    drawNebulaGlow(510, -640, 190, 'rgba(0, 187, 249, 0.2)');
-    drawNebulaGlow(260, -820, 210, 'rgba(241, 91, 181, 0.18)');
+    // --- Zone 3: 41 ~ 60층+ 깊은 우주 (고도 1440px 이상) ---
+    drawNebulaGlow(190, -1680, 190, 'rgba(155, 93, 229, 0.24)');
+    drawNebulaGlow(510, -1980, 210, 'rgba(0, 187, 249, 0.22)');
+    drawNebulaGlow(240, -2380, 230, 'rgba(241, 91, 181, 0.2)');
 
-    // 2) 반짝이는 우주 별들 & 십자 별(✦) (성층권 상부부터 서서히 밝아져 우주에서 만개!)
-    const starVis = clamp((cameraY - 75) / 140, 0, 1);
+    // 대기권 상부(cameraY > 920)부터 별이 서서히 나타나 40층 이상 우주에서 선명하게 반짝임!
+    const starVis = clamp((cameraY - 920) / 380, 0, 1);
     if (starVis > 0.02) {
       for (const s of spaceStars) {
-        // 별의 실제 고도가 높을수록 더 선명하게
-        const altFactor = clamp((s.y - 280) / 110, 0.2, 1);
+        const altFactor = clamp((s.y - 1150) / 300, 0.2, 1);
         const twinkle = 0.45 + 0.55 * Math.sin(timeSec * s.speed + s.phase);
         const alpha = starVis * altFactor * twinkle;
         if (alpha <= 0.03) continue;
@@ -1871,7 +2126,6 @@
         ctx.fillStyle = s.hue;
 
         if (s.isCross) {
-          // 반짝이는 십자 별 (✦)
           const len = s.r * (1.8 + twinkle * 0.7);
           ctx.translate(s.x, -s.y);
           ctx.beginPath();
@@ -1891,7 +2145,6 @@
       }
     }
 
-    // 3) 슈웅 지나가는 별똥별(유성)
     for (const m of shootingStars) {
       const a = clamp(m.life / m.maxLife, 0, 1);
       ctx.save();
@@ -1917,43 +2170,53 @@
       ctx.restore();
     }
 
-    // 4) 우주 천체들 (초승달, 인공위성, 화성, 고리 달린 토성, 푸른 얼음행성)
-    drawCrescentMoon(115, -435);
-    drawCuteSatellite(555 + Math.sin(timeSec * 0.9) * 14, -455, timeSec);
-    drawPlanetMars(145, -565);
-    drawRingedSaturn(575, -625);
-    drawIcePlanet(210, -760);
+    // 43층~65층 우주 천체들
+    drawCrescentMoon(115, -1560);
+    drawCuteSatellite(555 + Math.sin(timeSec * 0.9) * 14, -1660, timeSec);
+    drawPlanetMars(145, -1860);
+    drawRingedSaturn(570, -2080);
+    drawIcePlanet(210, -2360);
 
-    // --- D. 목표 층수 결승선 가이드 ---
+    // --- 목표 층수 골인 라인 & 직관적인 황금 트로피 배너 (6살 아이가 한눈에 목표 높이를 인지!) ---
     const goal = stageConfig.goalFloors;
     if (Number.isFinite(goal)) {
       const goalY = -goal * SLIME_H;
+      const reached = hasReachedStageGoal();
       ctx.save();
-      ctx.setLineDash([8, 8]);
-      ctx.strokeStyle = cameraY > 170 ? 'rgba(255, 240, 130, 0.85)' : 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 2.5;
+      ctx.setLineDash([10, 7]);
+      ctx.strokeStyle = reached ? '#4ade80' : (cameraY > 950 ? '#fde047' : '#ffffff');
+      ctx.lineWidth = reached ? 4 : 3;
       ctx.beginPath();
       ctx.moveTo(PLAY_LEFT, goalY);
       ctx.lineTo(PLAY_RIGHT, goalY);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = '#ffb703';
+      // 왼쪽 & 오른쪽 양쪽에 눈에 확 띄는 골인 깃발·트로피 표시!
+      const badgeW = reached ? 176 : 126;
+      const badgeX = PLAY_RIGHT - badgeW - 4;
+      const bob = Math.sin(timeSec * 5) * 3;
+
+      ctx.fillStyle = reached ? '#22c55e' : '#ffb703';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5;
-      roundRectPath(ctx, PLAY_RIGHT - 96, goalY - 26, 94, 24, 12);
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, badgeX, goalY - 30 + bob, badgeW, 28, 14);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#4a2c00';
-      ctx.font = '900 13px sans-serif';
+      ctx.fillStyle = reached ? '#ffffff' : '#4a2c00';
+      ctx.font = '900 13.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🏁 목표 ${goal}층`, PLAY_RIGHT - 49, goalY - 14);
+      ctx.fillText(
+        reached ? '🏆 골인! 🚀출발 눌러요!' : `🏁🏆 골인 ${goal}층`,
+        badgeX + badgeW / 2,
+        goalY - 16 + bob
+      );
       ctx.restore();
     }
 
-    // --- E. 테마 월드별 바닥 지면 ---
+    // --- 테마 월드별 바닥 지면 ---
     const world = StageSystem.getWorldForStage(currentStage);
     const groundGrad = ctx.createLinearGradient(0, 0, 0, GROUND_H + 60);
     groundGrad.addColorStop(0, world.groundTop);
@@ -1977,6 +2240,33 @@
         ctx.fill();
       });
     }
+  }
+
+  function drawHotAirBalloon(x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#7f4f24';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-6, 16);
+    ctx.lineTo(-4, 25);
+    ctx.moveTo(6, 16);
+    ctx.lineTo(4, 25);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ff595e';
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffca3a';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 8, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#9c6644';
+    ctx.fillRect(-6, 25, 12, 8);
+    ctx.restore();
   }
 
   function drawFluffyCloud(x, y, scale, alpha = 0.8) {
@@ -2038,7 +2328,6 @@
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(0.2 + Math.sin(timeSec * 1.5) * 0.06);
-    // 태양광 날개
     ctx.fillStyle = '#4895ef';
     ctx.strokeStyle = '#e0fbfc';
     ctx.lineWidth = 1.5;
@@ -2046,11 +2335,9 @@
     ctx.strokeRect(-26, -5, 16, 10);
     ctx.fillRect(10, -5, 16, 10);
     ctx.strokeRect(10, -5, 16, 10);
-    // 본체
     ctx.fillStyle = '#dee2e6';
     roundRectPath(ctx, -8, -8, 16, 16, 4);
     ctx.fill();
-    // 안테나 불빛
     ctx.fillStyle = Math.sin(timeSec * 8) > 0 ? '#ff4d6d' : '#ffd166';
     ctx.beginPath();
     ctx.arc(0, -12, 2.5, 0, Math.PI * 2);
@@ -2105,7 +2392,6 @@
     ctx.restore();
   }
 
-  // 스테이지 고정 지형 블록 렌더링
   function drawTerrainBlock(tb) {
     const w = tb.right - tb.left;
     const h = SLIME_H;
@@ -2150,7 +2436,6 @@
       ctx.fill();
       ctx.stroke();
     } else {
-      // 사막 바위 ('rock')
       ctx.fillStyle = '#d4a373';
       ctx.strokeStyle = '#8d5b4c';
       ctx.lineWidth = 2.2;
@@ -2161,7 +2446,7 @@
     ctx.restore();
   }
 
-  function drawSlimeBlock(slime, bottomAltitude, floorNumber, isActive, timeSec, showWorriedFace) {
+  function drawSlimeBlock(slime, bottomAltitude, labelNumber, isActive, timeSec, showWorriedFace) {
     const color = RAINBOW_COLORS[slime.colorIdx % RAINBOW_COLORS.length];
     const baseBottomY = -bottomAltitude;
     const rawW = slime.right - slime.left;
@@ -2211,14 +2496,15 @@
     roundRectPath(ctx, x + 10, y + 4, Math.max(12, Math.min(42, drawW * 0.28)), 6, 3);
     ctx.fill();
 
-    drawSlimeFace(centerX, y + drawH * 0.54, floorNumber, isActive, timeSec, showWorriedFace);
+    drawSlimeFace(centerX, y + drawH * 0.54, labelNumber || 1, isActive, timeSec, showWorriedFace);
 
-    if (drawW >= 76) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    // 슬라임 순번(1번, 2번, 3번...) 표시로 아이가 이전 슬라임을 구별해 다시 집기 편하게 함
+    if (drawW >= 68 && labelNumber) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.font = '900 11.5px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${floorNumber}층`, x + 9, y + drawH * 0.58);
+      ctx.fillText(`#${labelNumber}`, x + 9, y + drawH * 0.58);
     }
 
     ctx.restore();
@@ -2326,13 +2612,11 @@
     ctx.restore();
   }
 
-  // 바로 아래 받침 블록 위에 발바닥(🐾) 단차 힌트 표시
   function drawStepPawHints(timeSec) {
     if (!activeSlime) return;
     const landingY = findLandingY(activeSlime.left, activeSlime.right, activeSlime.y);
     if (landingY <= 0) return;
 
-    // 착지할 층(landingY)에 있는 받침 구간 찾기
     const supports = getAllPlacedBlocks().filter(
       (b) => Math.abs(b.topY - landingY) < 3 &&
         Math.min(activeSlime.right, b.right) - Math.max(activeSlime.left, b.left) >= MIN_CONTACT_OVERLAP
