@@ -3,8 +3,12 @@ const SoundFX = (() => {
   let ctx = null;
   let enabled = true;
   let lastStretchTime = 0;
-  let lastStepSoundMs = 0;
-  let stepToggle = false;
+  let lastStepVoiceMs = 0;
+  let lastFootThumpMs = 0;
+  let charVoiceBusyUntilMs = 0;
+  let activeCharSources = [];
+  let activeCharHtmlAudios = [];
+  let activeCharTimers = [];
 
   const RAINBOW_NOTES = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77];
 
@@ -103,8 +107,39 @@ const SoundFX = (() => {
     window.addEventListener('DOMContentLoaded', startPreload);
   }
 
+  function stopCharVoice() {
+    activeCharTimers.forEach((id) => clearTimeout(id));
+    activeCharTimers = [];
+
+    const ac = ctx;
+    activeCharSources.forEach(({ src, gain }) => {
+      try {
+        if (ac && gain && gain.gain) {
+          const t = ac.currentTime;
+          gain.gain.cancelScheduledValues(t);
+          gain.gain.setValueAtTime(Math.max(0.01, gain.gain.value || 0.5), t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
+          src.stop(t + 0.022);
+        } else {
+          src.stop();
+        }
+      } catch (_) {}
+    });
+    activeCharSources = [];
+
+    activeCharHtmlAudios.forEach((aud) => {
+      try {
+        aud.pause();
+        aud.currentTime = 0;
+      } catch (_) {}
+    });
+    activeCharHtmlAudios = [];
+    charVoiceBusyUntilMs = 0;
+  }
+
   function setEnabled(val) {
     enabled = val;
+    if (!enabled) stopCharVoice();
     if (enabled) ensureContext();
   }
 
@@ -114,7 +149,7 @@ const SoundFX = (() => {
 
   /**
    * 실제 녹음 샘플 재생 헬퍼
-   * opts: { volume, rate, offset, duration, delay }
+   * opts: { volume, rate, offset, duration, delay, isCharVoice }
    */
   function playSample(key, opts = {}) {
     if (!enabled) return false;
@@ -123,6 +158,7 @@ const SoundFX = (() => {
     const rate = opts.rate !== undefined ? opts.rate : 1.0;
     const offset = opts.offset || 0;
     const delay = opts.delay || 0;
+    const isCharVoice = Boolean(opts.isCharVoice);
 
     // 1. Web Audio 디코딩된 버퍼로 무지연 고음질 재생
     if (ac && decodedBuffers[key] && ac.createBufferSource) {
@@ -145,28 +181,56 @@ const SoundFX = (() => {
       src.connect(gain);
       gain.connect(ac.destination);
       src.start(startT, offset, opts.duration ? opts.duration * rate : undefined);
+
+      if (isCharVoice) {
+        const entry = { src, gain };
+        activeCharSources.push(entry);
+        src.onended = () => {
+          activeCharSources = activeCharSources.filter((item) => item !== entry);
+        };
+        const endAtMs = performance.now() + (delay + playDur) * 1000 + 60;
+        if (endAtMs > charVoiceBusyUntilMs) charVoiceBusyUntilMs = endAtMs;
+      }
       return true;
     }
 
     // 2. 로컬 file:// 실행이거나 아직 디코딩 전일 때 HTMLAudioElement 폴백 재생
     if (htmlAudioPool[key]) {
+      const estDur = opts.duration || 0.45;
+      if (isCharVoice) {
+        const endAtMs = performance.now() + (delay + estDur) * 1000 + 60;
+        if (endAtMs > charVoiceBusyUntilMs) charVoiceBusyUntilMs = endAtMs;
+      }
+
       const runHtmlAudio = () => {
         try {
           const clone = htmlAudioPool[key].cloneNode();
           clone.volume = Math.min(1, Math.max(0, vol));
           clone.playbackRate = rate;
           if (offset > 0) clone.currentTime = offset;
+          if (isCharVoice) {
+            activeCharHtmlAudios.push(clone);
+            clone.addEventListener('ended', () => {
+              activeCharHtmlAudios = activeCharHtmlAudios.filter((a) => a !== clone);
+            });
+          }
           const p = clone.play();
           if (p && p.catch) p.catch(() => {});
           if (opts.duration) {
-            setTimeout(() => {
+            const stopId = setTimeout(() => {
               try { clone.pause(); } catch (_) {}
+              activeCharHtmlAudios = activeCharHtmlAudios.filter((a) => a !== clone);
             }, opts.duration * 1000);
+            if (isCharVoice) activeCharTimers.push(stopId);
           }
         } catch (_) {}
       };
-      if (delay > 0) setTimeout(runHtmlAudio, delay * 1000);
-      else runHtmlAudio();
+      if (delay > 0) {
+        const delayId = setTimeout(runHtmlAudio, delay * 1000);
+        if (isCharVoice) activeCharTimers.push(delayId);
+      } else {
+        runHtmlAudio();
+      }
       return true;
     }
 
@@ -192,145 +256,137 @@ const SoundFX = (() => {
   }
 
   // ---------------- 캐릭터 고유 음성 4종 (이동 / 점프 / 성공 / 실패) ----------------
+  // 단일 음성 채널(Monophonic)을 사용해 이동·점프 음성이 절대 겹치지 않고,
+  // 각 캐릭터마다 일관된 고유 목소리 1종만 깔끔하게 재생되도록 관리합니다.
 
-  // 1) 이동할 때 (약하지 않고 캐릭터 특징이 확실히 들리도록 실제 울음/구동음 재생!)
+  // 1) 이동할 때 (발걸음 리듬 + 이전 음성이 완전히 끝난 뒤에만 깔끔하게 한 번씩 재생!)
   function playCharStep(charId = 'dog') {
     const ac = ensureContext();
     if (!ac) return;
 
     const perfNow = performance.now();
-    // 실제 동물 소리가 겹쳐서 시끄럽지 않으면서도 또렷하게 들리는 리듬 간격 (230ms)
-    if (perfNow - lastStepSoundMs < 230) return;
-    lastStepSoundMs = perfNow;
+    if (perfNow - lastFootThumpMs < 210) return;
+    lastFootThumpMs = perfNow;
 
-    stepToggle = !stepToggle;
-    const rateVar = stepToggle ? 1.08 : 0.98;
+    // 가벼운 발걸음 소리는 매 걸음마다 리듬감 있게 재생
+    if (charId === 'dino' || charId === 'dragon') {
+      playFootThump(135, 48, 0.085, 0.34);
+    } else if (charId === 'lion' || charId === 'robot_tank') {
+      playFootThump(165, 75, 0.065, 0.26);
+    } else if (charId === 'cat') {
+      playFootThump(280, 175, 0.04, 0.16);
+    } else {
+      playFootThump(210, 105, 0.05, 0.2);
+    }
+
+    // 캐릭터 음성이 아직 재생 중이거나 직전 음성으로부터 480ms 이내라면 절대 중복 재생하지 않음!
+    if (perfNow < charVoiceBusyUntilMs || (perfNow - lastStepVoiceMs) < 480) {
+      return;
+    }
+    lastStepVoiceMs = perfNow;
 
     switch (charId) {
       case 'dog':
-        // 강아지: 발걸음 + 실제 강아지 짧은 "멍! 왕!" 추임새
-        playFootThump(220, 110, 0.055, 0.25);
-        if (!playSample(stepToggle ? 'dog1' : 'dog2', { volume: 0.78, rate: 1.15 * rateVar })) {
-          playFootThump(380, 210, 0.07, 0.25);
-        }
+        // 강아지: 일관된 귀여운 강아지 소리(dog1) 하나만 깔끔하게 재생 (큰개/작은개 섞임 방지!)
+        playSample('dog1', { volume: 0.72, rate: 1.06, isCharVoice: true });
         break;
 
       case 'cat':
-        // 고양이: 사뿐 발걸음 + 실제 아기고양이 짧은 "냐! 냐!"
-        playFootThump(290, 180, 0.045, 0.2);
-        if (!playSample('meow2', { volume: 0.72, rate: 1.32 * rateVar, duration: 0.22 })) {
-          playFootThump(620, 480, 0.08, 0.22);
-        }
+        // 고양이: 일관된 귀여운 고양이 소리(meow2) 하나만 깔끔하게 재생 (중복 겹침 방지!)
+        playSample('meow2', { volume: 0.68, rate: 1.08, duration: 0.26, isCharVoice: true });
         break;
 
       case 'dino':
-        // 공룡: 묵직한 "쿵!" 발구름 + 실제 공룡 숨소리/으르렁
-        playFootThump(135, 44, 0.095, 0.42);
-        playSample('grunt', { volume: 0.75, rate: 1.05 * rateVar, duration: 0.22 });
+        playSample('grunt', { volume: 0.72, rate: 1.02, duration: 0.24, isCharVoice: true });
         break;
 
       case 'lion':
-        // 사자: 탄력 있는 발걸음 + 실제 맹수 짧은 "으르렁"
-        playFootThump(180, 85, 0.065, 0.3);
-        playSample('growl', { volume: 0.75, rate: 1.15 * rateVar, duration: 0.22 });
+        playSample('growl', { volume: 0.72, rate: 1.08, duration: 0.24, isCharVoice: true });
         break;
 
       case 'dragon':
-        // 황금드래곤: 웅장한 발걸음 + 마법 반짝이 스텝
-        playFootThump(150, 60, 0.08, 0.32);
-        playSample('magic', { volume: 0.65, rate: 1.4 * rateVar, duration: 0.2 });
+        playSample('magic', { volume: 0.62, rate: 1.28, duration: 0.22, isCharVoice: true });
         break;
 
       case 'robot_mini':
-        // 미니로봇: 또렷한 실제 SF 로봇 전자 비프 스텝
-        if (!playSample('robot_beep', { volume: 0.75, rate: 1.18 * rateVar, offset: stepToggle ? 0 : 0.18, duration: 0.16 })) {
-          playFootThump(520, 660, 0.05, 0.22);
-        }
+        playSample('robot_beep', { volume: 0.72, rate: 1.12, duration: 0.18, isCharVoice: true });
         break;
 
       case 'robot_tank':
-        // 네모로봇: 실제 서보모터·기어 구동음 "위잉-철컥!"
-        playFootThump(120, 75, 0.06, 0.28);
-        playSample('buzz_whir', { volume: 0.82, rate: 1.0 * rateVar, duration: 0.2 });
+        playSample('buzz_whir', { volume: 0.75, rate: 1.0, duration: 0.22, isCharVoice: true });
         break;
 
       case 'robot_jet':
-        // 제트로봇: 실제 제트 추진 분사음 "슈욱! 슈욱!"
-        if (!playSample('space_flyby', { volume: 0.82, rate: 1.35 * rateVar, offset: 0.08, duration: 0.2 })) {
-          playFootThump(340, 520, 0.06, 0.24);
-        }
+        playSample('space_flyby', { volume: 0.76, rate: 1.28, offset: 0.08, duration: 0.22, isCharVoice: true });
         break;
 
       case 'robot_ufo':
-        // 우주로봇: UFO 반중력 파동음 "띠용~"
-        if (!playSample('teleport2', { volume: 0.78, rate: 1.25 * rateVar, duration: 0.18 })) {
-          playFootThump(600, 760, 0.06, 0.22);
-        }
+        playSample('teleport2', { volume: 0.72, rate: 1.18, duration: 0.2, isCharVoice: true });
         break;
 
       default:
-        playFootThump(210, 100, 0.055, 0.25);
         break;
     }
   }
 
-  // 2) 점프할 때 (캐릭터 선택 시 인사 소리로도 사용!)
+  // 2) 점프할 때 (캐릭터 선택 시 인사 소리로도 사용! 이전 이동 음성을 깔끔히 멈춘 뒤 단일 재생)
   function playCharJump(charId = 'dog') {
     const ac = ensureContext();
     if (!ac) return;
 
+    stopCharVoice();
+
     switch (charId) {
       case 'dog':
-        if (!playSample('dog1', { volume: 1.0, rate: 1.04 })) {
+        if (!playSample('dog1', { volume: 0.96, rate: 1.02, isCharVoice: true })) {
           playFootThump(350, 580, 0.12, 0.3);
         }
         break;
 
       case 'cat':
-        if (!playSample('meow2', { volume: 1.0, rate: 1.02 })) {
+        if (!playSample('meow2', { volume: 0.95, rate: 1.02, duration: 0.42, isCharVoice: true })) {
           playFootThump(520, 820, 0.16, 0.3);
         }
         break;
 
       case 'dino':
-        if (!playSample('dino_roar', { volume: 1.0, rate: 1.22, offset: 0.05, duration: 0.55 })) {
-          playSample('growl', { volume: 1.0, rate: 0.95 });
+        if (!playSample('dino_roar', { volume: 0.96, rate: 1.2, offset: 0.05, duration: 0.5, isCharVoice: true })) {
+          playSample('growl', { volume: 0.95, rate: 0.95, isCharVoice: true });
         }
         break;
 
       case 'lion':
-        if (!playSample('lion_roar', { volume: 1.0, rate: 1.12, offset: 0.05, duration: 0.55 })) {
-          playSample('growl', { volume: 1.0, rate: 1.05 });
+        if (!playSample('lion_roar', { volume: 0.96, rate: 1.12, offset: 0.05, duration: 0.5, isCharVoice: true })) {
+          playSample('growl', { volume: 0.95, rate: 1.05, isCharVoice: true });
         }
         break;
 
       case 'dragon':
-        playSample('magic', { volume: 0.85, rate: 1.15, duration: 0.5 });
-        if (!playSample('dino_roar', { volume: 0.92, rate: 0.92, offset: 0.05, duration: 0.55 })) {
-          playFootThump(440, 880, 0.18, 0.28);
+        if (!playSample('dino_roar', { volume: 0.92, rate: 0.94, offset: 0.05, duration: 0.5, isCharVoice: true })) {
+          playSample('magic', { volume: 0.85, rate: 1.15, duration: 0.45, isCharVoice: true });
         }
         break;
 
       case 'robot_mini':
-        if (!playSample('robot_beep', { volume: 0.95, rate: 1.08, duration: 0.45 })) {
+        if (!playSample('robot_beep', { volume: 0.92, rate: 1.08, duration: 0.4, isCharVoice: true })) {
           playFootThump(660, 1200, 0.12, 0.25);
         }
         break;
 
       case 'robot_tank':
-        if (!playSample('buzz_whir', { volume: 1.0, rate: 1.05 })) {
+        if (!playSample('buzz_whir', { volume: 0.95, rate: 1.05, duration: 0.42, isCharVoice: true })) {
           playFootThump(150, 360, 0.16, 0.28);
         }
         break;
 
       case 'robot_jet':
-        if (!playSample('space_flyby', { volume: 1.0, rate: 1.08, duration: 0.65 })) {
+        if (!playSample('space_flyby', { volume: 0.95, rate: 1.08, duration: 0.55, isCharVoice: true })) {
           playFootThump(280, 820, 0.18, 0.28);
         }
         break;
 
       case 'robot_ufo':
-        if (!playSample('teleport2', { volume: 1.0, rate: 1.0 })) {
+        if (!playSample('teleport2', { volume: 0.95, rate: 1.0, duration: 0.45, isCharVoice: true })) {
           playFootThump(540, 980, 0.18, 0.26);
         }
         break;
@@ -346,54 +402,55 @@ const SoundFX = (() => {
     const ac = ensureContext();
     if (!ac) return;
 
+    stopCharVoice();
+
     switch (charId) {
       case 'dog':
-        // 신나서 연속으로 멍! 왕! 멍!!
-        playSample('dog1', { volume: 1.0, rate: 1.05, delay: 0.05 });
-        playSample('dog2', { volume: 1.0, rate: 1.12, delay: 0.24 });
-        playSample('dog1', { volume: 1.0, rate: 1.2, delay: 0.44 });
+        // 같은 강아지(dog1)가 신나서 멍! 멍! (겹치지 않도록 0.24초 간격 순차 재생)
+        playSample('dog1', { volume: 1.0, rate: 1.04, delay: 0.04, isCharVoice: true });
+        playSample('dog1', { volume: 1.0, rate: 1.14, delay: 0.28, isCharVoice: true });
         break;
 
       case 'cat':
-        // 기분 최고 야옹~! 냐앙~!
-        playSample('meow1', { volume: 1.0, rate: 1.04, delay: 0.05 });
-        playSample('meow2', { volume: 1.0, rate: 1.16, delay: 0.62 });
+        // 같은 고양이(meow2)가 기분 좋게 야옹~! 냐앙~! (겹치지 않도록 순차 재생)
+        playSample('meow2', { volume: 1.0, rate: 1.02, duration: 0.46, delay: 0.04, isCharVoice: true });
+        playSample('meow2', { volume: 1.0, rate: 1.14, duration: 0.5, delay: 0.56, isCharVoice: true });
         break;
 
       case 'dino':
         // 우렁찬 승리 공룡 포효!
-        playSample('dino_roar', { volume: 1.0, rate: 1.05, offset: 0.02, duration: 1.35, delay: 0.05 });
+        playSample('dino_roar', { volume: 1.0, rate: 1.05, offset: 0.02, duration: 1.35, delay: 0.05, isCharVoice: true });
         break;
 
       case 'lion':
         // 멋진 백수의 왕 승리 포효!
-        playSample('lion_roar', { volume: 1.0, rate: 1.0, offset: 0.02, duration: 1.35, delay: 0.05 });
+        playSample('lion_roar', { volume: 1.0, rate: 1.0, offset: 0.02, duration: 1.35, delay: 0.05, isCharVoice: true });
         break;
 
       case 'dragon':
-        // 황금 마법 축포 + 드래곤 승리 포효!
-        playSample('magic', { volume: 1.0, rate: 1.0, delay: 0.02 });
-        playSample('dino_roar', { volume: 0.95, rate: 0.88, offset: 0.02, duration: 1.3, delay: 0.12 });
+        // 황금 마법 축포 후 드래곤 승리 포효!
+        playSample('magic', { volume: 0.9, rate: 1.05, duration: 0.35, delay: 0.02, isCharVoice: true });
+        playSample('dino_roar', { volume: 0.95, rate: 0.88, offset: 0.02, duration: 1.25, delay: 0.38, isCharVoice: true });
         break;
 
       case 'robot_mini':
-        playSample('connect', { volume: 1.0, rate: 1.05, delay: 0.04 });
-        playSample('robot_beep', { volume: 0.95, rate: 1.22, delay: 0.32 });
+        playSample('connect', { volume: 1.0, rate: 1.05, duration: 0.28, delay: 0.04, isCharVoice: true });
+        playSample('robot_beep', { volume: 0.95, rate: 1.22, duration: 0.42, delay: 0.36, isCharVoice: true });
         break;
 
       case 'robot_tank':
-        playSample('connect', { volume: 1.0, rate: 0.95, delay: 0.04 });
-        playSample('buzz_whir', { volume: 0.95, rate: 1.25, delay: 0.28 });
+        playSample('connect', { volume: 1.0, rate: 0.95, duration: 0.28, delay: 0.04, isCharVoice: true });
+        playSample('buzz_whir', { volume: 0.95, rate: 1.22, duration: 0.45, delay: 0.36, isCharVoice: true });
         break;
 
       case 'robot_jet':
-        playSample('space_flyby', { volume: 1.0, rate: 1.0, delay: 0.02 });
-        playSample('connect', { volume: 0.95, rate: 1.15, delay: 0.35 });
+        playSample('space_flyby', { volume: 1.0, rate: 1.0, duration: 0.45, delay: 0.02, isCharVoice: true });
+        playSample('connect', { volume: 0.95, rate: 1.15, duration: 0.35, delay: 0.5, isCharVoice: true });
         break;
 
       case 'robot_ufo':
-        playSample('teleport2', { volume: 1.0, rate: 1.15, delay: 0.03 });
-        playSample('magic', { volume: 0.9, rate: 1.2, delay: 0.25 });
+        playSample('teleport2', { volume: 1.0, rate: 1.15, duration: 0.35, delay: 0.03, isCharVoice: true });
+        playSample('magic', { volume: 0.9, rate: 1.2, duration: 0.45, delay: 0.42, isCharVoice: true });
         break;
     }
   }
@@ -403,35 +460,37 @@ const SoundFX = (() => {
     const ac = ensureContext();
     if (!ac) return;
 
+    stopCharVoice();
+
     switch (charId) {
       case 'dog':
-        // 시무룩한 강아지 "멍... 끼잉..."
-        playSample('dog2', { volume: 0.95, rate: 0.72, delay: 0.02 });
-        playSample('oops', { volume: 0.75, rate: 1.0, delay: 0.22 });
+        // 시무룩한 강아지(같은 dog1 낮은 톤) "멍..." 후 띠용
+        playSample('dog1', { volume: 0.95, rate: 0.78, delay: 0.02, isCharVoice: true });
+        playSample('oops', { volume: 0.72, rate: 1.0, delay: 0.26, isCharVoice: true });
         break;
 
       case 'cat':
         // 실제 애절한 고양이 "미야아옹..."
-        if (!playSample('cat_plead', { volume: 1.0, rate: 0.94, duration: 1.2 })) {
-          playSample('meow1', { volume: 0.95, rate: 0.75 });
+        if (!playSample('cat_plead', { volume: 1.0, rate: 0.94, duration: 1.1, isCharVoice: true })) {
+          playSample('meow2', { volume: 0.95, rate: 0.78, isCharVoice: true });
         }
         break;
 
       case 'dino':
         // 힘 빠지는 공룡 "크르르..."
-        playSample('grunt', { volume: 1.0, rate: 0.72 });
-        playSample('oops', { volume: 0.7, rate: 0.92, delay: 0.28 });
+        playSample('grunt', { volume: 1.0, rate: 0.72, duration: 0.3, isCharVoice: true });
+        playSample('oops', { volume: 0.7, rate: 0.92, delay: 0.34, isCharVoice: true });
         break;
 
       case 'lion':
         // 아쉬운 사자 "으응..."
-        playSample('growl', { volume: 1.0, rate: 0.68 });
-        playSample('oops', { volume: 0.7, rate: 0.95, delay: 0.28 });
+        playSample('growl', { volume: 1.0, rate: 0.68, duration: 0.3, isCharVoice: true });
+        playSample('oops', { volume: 0.7, rate: 0.95, delay: 0.34, isCharVoice: true });
         break;
 
       case 'dragon':
-        playSample('disconnect', { volume: 0.9, rate: 0.9 });
-        playSample('grunt', { volume: 0.9, rate: 0.6, delay: 0.15 });
+        playSample('disconnect', { volume: 0.9, rate: 0.9, duration: 0.28, isCharVoice: true });
+        playSample('grunt', { volume: 0.9, rate: 0.62, delay: 0.32, isCharVoice: true });
         break;
 
       case 'robot_mini':
@@ -441,7 +500,8 @@ const SoundFX = (() => {
         // 로봇 배터리 다운 / 신호 끊김 사운드!
         playSample('disconnect', {
           volume: 1.0,
-          rate: charId === 'robot_tank' ? 0.82 : (charId === 'robot_ufo' ? 1.15 : 1.0)
+          rate: charId === 'robot_tank' ? 0.82 : (charId === 'robot_ufo' ? 1.15 : 1.0),
+          isCharVoice: true
         });
         break;
     }
